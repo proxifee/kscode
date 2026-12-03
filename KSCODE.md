@@ -8,7 +8,7 @@ project.
 
 - `main` mirrors upstream `l0ng-ai/openidea` (GitHub's "Sync fork" button).
 - `kscode` holds our changes on top of upstream `main`, pulled in before every build. Current base:
-  `920e32110` (03.12.2026, `v0.1.57` + 73 commits).
+  `856fc3009` (03.12.2026, `v0.1.57` + 85 commits).
 - Versions: `<upstream version>-kscode.<n>`, e.g. `0.1.57-kscode.1`. Tags: `v0.1.57-kscode.1`. The upstream
   version is the one in upstream's `tauri.conf.json`; `n` counts our builds on it.
 

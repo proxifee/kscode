@@ -41,6 +41,9 @@ REPLACE = [
     ("public/boot.js", "OpenIDEA", NAME),
     ("src/platform/boot.test.ts", 'toContain("OpenIDEA could not start")', f'toContain("{NAME} could not start")'),
     ("src/platform/boot.test.ts", 'toContain("OpenIDEA 无法启动")', f'toContain("{NAME} 无法启动")'),
+    # update notifications and the app menu name the product (keyed catalogs, B6)
+    ("src/features/app/__tests__/updates.test.ts", "OpenIDEA", NAME),
+    ("src/features/app/__tests__/menuBridge.test.ts", '"Quit OpenIDEA"', f'"Quit {NAME}"'),
     # tests that name the product
     ("src/workbench/TitleBar.test.tsx", '{ name: "OpenIDEA" }', f'{{ name: "{NAME}" }}'),
     ("src/workbench/lightEdit.test.tsx", '"Welcome to OpenIDEA"', f'"Welcome to {NAME}"'),
@@ -136,7 +139,7 @@ def keyed_catalogs() -> None:
 
 def text_catalogs() -> None:
     """Text catalogs keyed by the English source: the entries of the texts renamed above."""
-    renamed = {"Welcome to OpenIDEA": f"Welcome to {NAME}", "OpenIDEA": NAME}
+    renamed = {"Welcome to OpenIDEA": f"Welcome to {NAME}", "OpenIDEA": NAME, "OpenIDEA could not start": f"{NAME} could not start"}
     for path in sorted((ROOT / "src/platform/locales/text").glob("*.json")):
         text = path.read_text()
         out = []
