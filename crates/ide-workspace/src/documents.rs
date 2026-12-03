@@ -952,6 +952,13 @@ impl Documents {
         }
     }
 
+    /// After an edit: modified unless the text is back to what the file holds (undo, or a
+    /// plugin putting back the file's text, kscode C12), as in IntelliJ.
+    fn set_edited(&self, doc: DocId, st: &mut DocState) {
+        let dirty = !st.clean_text.as_ref().is_some_and(|clean| clean.same_text(&st.doc));
+        self.set_dirty(doc, st, dirty);
+    }
+
     fn set_dirty(&self, doc: DocId, st: &mut DocState, dirty: bool) {
         if st.dirty != dirty {
             st.dirty = dirty;
@@ -986,8 +993,7 @@ impl Documents {
                     tracing::warn!("edit of {} rejected: {e}", st.path.display());
                 }
             })?;
-            let dirty = !st.clean_text.as_ref().is_some_and(|clean| clean.same_text(&st.doc));
-            self.set_dirty(doc, st, dirty);
+            self.set_edited(doc, st);
             self.notify_changed(doc, st, &applied, &edits);
             Ok(st.doc.version())
         })
@@ -1009,7 +1015,7 @@ impl Documents {
                 st,
                 DocumentPatch { base_version, changes: set, applied: &applied, edits: &bytes, workspace_edit: false },
             );
-            self.set_dirty(doc, st, true);
+            self.set_edited(doc, st);
             Ok(st.doc.version())
         })
     }
@@ -1057,7 +1063,7 @@ impl Documents {
                     workspace_edit: background,
                 },
             );
-            self.set_dirty(doc, st, true);
+            self.set_edited(doc, st);
             Ok(Some(st.doc.version()))
         })
     }
@@ -1097,7 +1103,7 @@ impl Documents {
                 return Err(read_only_error(&st.path));
             }
             if self.replace_locked(doc, st, text)? {
-                self.set_dirty(doc, st, true);
+                self.set_edited(doc, st);
             }
             Ok(st.doc.version())
         })
