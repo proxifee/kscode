@@ -40,11 +40,13 @@ import {
   fixDefaultServer,
   folderWithin,
   formatExcludes,
+  joinRemoteRoot,
   newGroup,
   newServer,
   parseExcludes,
   pruneGroups,
   remoteParent,
+  remoteRootPath,
   removeMapping,
   toggleGroupServer,
   updateMapping,
@@ -542,7 +544,8 @@ function MappingsTab({
   const [browsing, setBrowsing] = useState<number | null>(null);
   const projectRoot = useProject((s) => s.project?.root ?? null);
   const mappings = server.mappings;
-  const remoteRoot = server.rootPath.trim().replace(/\/+$/, "");
+  // `/` (the login folder of most FTP accounts) stays `/`: trimming it to "" disabled Browse.
+  const remoteRoot = remoteRootPath(server.rootPath);
   // Deployment paths are relative to the root path, so the remote chooser needs an absolute one.
   const canBrowseRemote = isAbsolute(remoteRoot) && deploymentConnectable(server);
   const set = (i: number, patch: Partial<(typeof mappings)[number]>) =>
@@ -653,7 +656,7 @@ function MappingsTab({
       {browsing !== null && (
         <RemoteFolderDialog
           connection={deploymentConnection(server)}
-          initial={[remoteRoot, mappings[browsing]?.deployment.trim().replace(/^\/+/, "")].filter(Boolean).join("/")}
+          initial={joinRemoteRoot(remoteRoot, mappings[browsing]?.deployment ?? "")}
           onClose={() => setBrowsing(null)}
           onChoose={(path) => {
             const rel = folderWithin(remoteRoot, path);
