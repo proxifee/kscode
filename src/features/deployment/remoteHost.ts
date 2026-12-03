@@ -1,7 +1,7 @@
 /** Remote Host tool window operations: list, open, create, rename, delete and download remote files. */
 import { tx, txTemplate } from "@/platform/i18n";
 import { choosePath, choosePaths } from "@/platform/choosePath";
-import { call, commands, isCancelled, nextRequestId, type RemoteEntry } from "@/platform/ipc";
+import { call, commands, isCancelled, nextRequestId, type RemoteEntry, type ResolvedMapping } from "@/platform/ipc";
 import { useProject } from "@/platform/project";
 import type { DeploymentServerValid } from "@/platform/remoteSettings";
 import { copyText } from "@/ui";
@@ -10,6 +10,7 @@ import { promptInput } from "@/workbench/inputDialogs";
 import { confirm } from "@/workbench/messages";
 import { downloadPaths, downloadRemoteInto, openComparison, showReport } from "./actions";
 import {
+  foldersTowardMappings,
   joinRemote,
   localPathForRemote,
   remoteName,
@@ -69,6 +70,19 @@ export async function loadFolder(targetLike: RemoteHostLike, path: string) {
   }
 }
 
+/**
+ * Opens the folders down to the project's mapped folders, as PhpStorm's Remote Host does, the
+ * first time a server's tree shows (nothing expanded yet): the deployment path is where you work.
+ */
+async function revealMappings(targetLike: RemoteHostLike, root: string, mappings: readonly ResolvedMapping[]) {
+  const target = toRemoteHostTarget(targetLike);
+  if (tree(target.id).expanded.size > 0) return;
+  const folders = foldersTowardMappings(root, mappings);
+  if (!folders.length) return;
+  await Promise.all(folders.filter((p) => !tree(target.id).listings[p]).map((p) => loadFolder(target, p)));
+  patchTree(target.id, (t) => ({ expanded: new Set([...t.expanded, ...folders]) }));
+}
+
 /** Resolves the target root (and project mappings for Deployment servers), then lists the root. */
 export async function ensureRoot(targetLike: RemoteHostLike, force = false) {
   const target = toRemoteHostTarget(targetLike);
@@ -97,6 +111,7 @@ export async function ensureRoot(targetLike: RemoteHostLike, force = false) {
     if (tree(target.id).source !== source) return;
     patchTree(target.id, resolved);
     await loadFolder(target, resolved.root);
+    await revealMappings(target, resolved.root, resolved.mappings);
   } catch (e) {
     if (tree(target.id).source !== source) return;
     patchTree(target.id, { error: errorText(e) });
