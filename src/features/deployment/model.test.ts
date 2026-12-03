@@ -3,9 +3,12 @@ import type { SyncEntry } from "@/platform/ipc";
 import { DEFAULT_DEPLOYMENT, DEFAULT_DEPLOYMENT_SERVER } from "@/platform/remoteSettings";
 import {
   defaultSyncAction,
+  foldersTowardMappings,
   initialSyncChoices,
   joinRemote,
   localPathForRemote,
+  mappedLocal,
+  mappingRole,
   pathsFromArg,
   remoteName,
   remoteParent,
@@ -222,6 +225,26 @@ describe("remote paths", () => {
     expect(map("/opt/shared/lib")).toBeNull();
     expect(map("/var/wwwx/a")).toBeNull();
     expect(map("/etc/passwd")).toBeNull();
+  });
+
+  it("marks the mapped folders and the way to them in the Remote Host", () => {
+    const mappings = [
+      { local: `${ROOT}/shop`, deployment: "/html/shop" },
+      { local: `${ROOT}/admin`, deployment: "/html/admin/" },
+    ];
+    expect(mappingRole("/html/shop", mappings)).toBe("mapped");
+    expect(mappingRole("/html/admin", mappings)).toBe("mapped");
+    expect(mappingRole("/html", mappings)).toBe("ancestor");
+    expect(mappingRole("/", mappings)).toBe("ancestor");
+    expect(mappingRole("/html/shop/css", mappings)).toBeNull();
+    expect(mappingRole("/html/sho", mappings)).toBeNull();
+    expect(mappingRole("/logs", mappings)).toBeNull();
+    expect(mappedLocal("/html/shop/", mappings)).toBe(`${ROOT}/shop`);
+    expect(mappedLocal("/html", mappings)).toBeNull();
+    expect(foldersTowardMappings("/", mappings)).toEqual(["/html", "/html/shop", "/html/admin"]);
+    expect(foldersTowardMappings("/html", mappings)).toEqual(["/html/shop", "/html/admin"]);
+    expect(foldersTowardMappings("/srv", mappings)).toEqual([]);
+    expect(foldersTowardMappings("/", [{ local: ROOT, deployment: "/" }])).toEqual([]);
   });
 
   it("uses the backend folder for aliases and does not invent mappings", () => {
