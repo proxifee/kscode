@@ -1802,7 +1802,7 @@
   "Could not send the answer: {0}": "Could not send the answer: {0}",
   "Allow": "Allow",
   "Deny": "Deny",
-  "OpenIDEA could not start": "OpenIDEA could not start",
+  "KsCode could not start": "KsCode could not start",
   "Copy the details below and include them in a GitHub issue.": "Copy the details below and include them in a GitHub issue.",
   "Report an issue": "Report an issue",
   "Copy details": "Copy details",
