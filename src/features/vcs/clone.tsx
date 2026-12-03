@@ -37,7 +37,7 @@ import {
   type SvnCheckoutPlan,
   type SvnTreeSelection,
 } from "./svnCheckout";
-import logo from "@/assets/openidea-logo.svg";
+import logo from "@/assets/kscode-logo.png";
 import styles from "./clone.module.css";
 
 const PARENT_KEY = "openidea.vcs.cloneParent";
