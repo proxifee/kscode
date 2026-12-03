@@ -78,6 +78,22 @@ pub fn default_targets(settings: &Settings) -> Vec<String> {
     }
 }
 
+/// The automatic-upload servers whose mappings hold one of `paths` (checked locally, without
+/// connecting). A default group of folders with servers of their own (a Shopware and a TYPO3
+/// folder) would otherwise connect to every server, and ask for its password, on each save.
+fn targets_covering(settings: &Settings, root: &Path, paths: &[PathBuf]) -> Vec<String> {
+    let d = &settings.deployment;
+    default_targets(settings)
+        .into_iter()
+        .filter(|id| {
+            d.servers.iter().find(|s| &s.id == id).is_none_or(|server| {
+                let map = Mappings::new(server, root, "/");
+                paths.iter().any(|p| map.remote(p).is_some())
+            })
+        })
+        .collect()
+}
+
 /// One report for transfers to several servers, failures named after their server.
 fn merge_reports(reports: Vec<(String, IdeResult<TransferReport>)>) -> IdeResult<TransferReport> {
     if let [(_, _)] = reports.as_slice() {
@@ -412,13 +428,13 @@ impl RemoteService {
             .await;
             return Some(r);
         }
-        let targets = default_targets(settings);
+        let paths = [path.to_path_buf()];
+        let targets = targets_covering(settings, root, &paths);
         if settings.deployment.auto_upload == AutoUpload::Never || targets.is_empty() || !path.starts_with(root) {
             return None;
         }
         let mut reports = Vec::new();
         for id in targets {
-            let paths = [path.to_path_buf()];
             let r = self.upload(settings, root, Some(&id), &paths, CancellationToken::new(), &mut |_, _, _| {}).await;
             reports.push((id, r));
         }
@@ -433,7 +449,7 @@ impl RemoteService {
         paths: &[PathBuf],
     ) -> Option<IdeResult<TransferReport>> {
         let d = &settings.deployment;
-        let targets = default_targets(settings);
+        let targets = targets_covering(settings, root, paths);
         if d.auto_upload == AutoUpload::Never || !d.delete_remote || targets.is_empty() {
             return None;
         }

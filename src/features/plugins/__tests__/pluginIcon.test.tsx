@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { render } from "@testing-library/react";
 import { Icon } from "@/ui/icons";
-import { pluginIconName } from "../pluginIcon";
+import { pluginIconName, standalone } from "../pluginIcon";
 
 const svg = (shape: string, root = "") => `<svg viewBox="0 0 16 16"${root}>${shape}</svg>`;
 const rendered = (name: string) => render(<Icon name={name} size={20} />).container;
@@ -46,6 +46,11 @@ describe("pluginIconName", () => {
     pluginIconName("e.f", { light: svg('<rect width="16" height="16"/>'), dark: svg('<circle cx="8" cy="8" r="8"/>') });
     const name = pluginIconName("e.f", { light: svg('<rect width="16" height="16"/>'), dark: null });
     expect(markup(name)).not.toContain("<circle");
+  });
+
+  it("keeps the stroke of a view or file icon drawn on its root (standalone)", () => {
+    const out = standalone(svg('<path d="M1 1h4"/>', ' fill="none" stroke="#E0883A" stroke-width="1.2"'));
+    expect(out).toContain('<g fill="none" stroke="#E0883A" stroke-width="1.2"><path d="M1 1h4"/></g>');
   });
 
   it("keeps the root's fill and stroke, and SVG's default black fill", () => {
