@@ -37,6 +37,10 @@ REPLACE = [
     ("src/features/welcome/ProjectsPage.tsx", "<T>Welcome to OpenIDEA</T>", f"<T>Welcome to {NAME}</T>"),
     ("src/features/app/AboutDialog.tsx", ">OpenIDEA {build?.version", f">{NAME} {{build?.version"),
     ("index.html", "<title>OpenIDEA</title>", f"<title>{NAME}</title>"),
+    # start-up error page (every "OpenIDEA" there is shown text, in English and Chinese)
+    ("public/boot.js", "OpenIDEA", NAME),
+    ("src/platform/boot.test.ts", 'toContain("OpenIDEA could not start")', f'toContain("{NAME} could not start")'),
+    ("src/platform/boot.test.ts", 'toContain("OpenIDEA 无法启动")', f'toContain("{NAME} 无法启动")'),
     # tests that name the product
     ("src/workbench/TitleBar.test.tsx", '{ name: "OpenIDEA" }', f'{{ name: "{NAME}" }}'),
     ("src/workbench/lightEdit.test.tsx", '"Welcome to OpenIDEA"', f'"Welcome to {NAME}"'),
