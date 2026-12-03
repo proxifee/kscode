@@ -27,6 +27,7 @@ import { addFileIconProvider, bumpFileIconRevision, fileIconName, registerExtern
 import {
   addContributedFileTemplate,
   registerDatabaseTableMenuProvider,
+  registerWelcomePage,
   type DatabaseTableContext,
 } from "@/workbench/contributions";
 import {
@@ -411,7 +412,8 @@ interface ViewDecl {
   id: string;
   title: string;
   icon?: string | null;
-  location: ToolWindowAnchor | "services";
+  /** `welcome`: a page of the Welcome screen (KsCode). */
+  location: ToolWindowAnchor | "services" | "welcome";
   detail?: boolean;
   header?: "default" | "none" | null;
   web?: string;
@@ -494,7 +496,22 @@ function projectView(pluginId: string, decl: ViewDecl, index: number): () => voi
   const itemMenu = (key: string) => pluginViewItemMenuItems(pluginId, decl.id, key);
   let setIcon: (icon: string) => void;
   let undo: () => void;
-  if (decl.location === "services") {
+  const body = () =>
+    decl.web ? (
+      <WebView
+        pluginId={pluginId}
+        view={decl.id}
+        label={decl.title}
+        header={decl.header === "none" ? "none" : "default"}
+      />
+    ) : (
+      <PluginView pluginId={pluginId} view={decl.id} detail={decl.detail} label={decl.title} itemMenu={itemMenu} />
+    );
+  if (decl.location === "welcome") {
+    // KsCode: a page in the Welcome screen's navigation instead of a tool window
+    undo = registerWelcomePage({ id: `${pluginId}/${decl.id}`, title: decl.title, component: body });
+    setIcon = () => {};
+  } else if (decl.location === "services") {
     let icon = initialIcon;
     let remove = () => {};
     let visible = false;
@@ -520,23 +537,7 @@ function projectView(pluginId: string, decl: ViewDecl, index: number): () => voi
       remove();
     };
   } else {
-    const registration = registerWindowView(
-      pluginId,
-      { ...decl, location: decl.location },
-      initialIcon,
-      () =>
-        decl.web ? (
-          <WebView
-            pluginId={pluginId}
-            view={decl.id}
-            label={decl.title}
-            header={decl.header === "none" ? "none" : "default"}
-          />
-        ) : (
-          <PluginView pluginId={pluginId} view={decl.id} detail={decl.detail} label={decl.title} itemMenu={itemMenu} />
-        ),
-      index,
-    );
+    const registration = registerWindowView(pluginId, { ...decl, location: decl.location }, initialIcon, body, index);
     setIcon = registration.setIcon;
     undo = registration.dispose;
   }

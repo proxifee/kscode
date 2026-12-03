@@ -905,7 +905,7 @@ impl storage::Host for StoreData {
 
 impl workspace::Host for StoreData {
     fn open_project(&mut self, path: String, new_window: bool) -> Fallible<()> {
-        if let Err(error) = self.require_interactive().and_then(|_| validate_ui_path(&path)) {
+        if let Err(error) = self.require_interactive().and_then(|_| validate_project_location(&path)) {
             return Ok(Err(error));
         }
         let client = self.invocation.client.clone();
@@ -2727,6 +2727,25 @@ pub(crate) mod file_actions_bindings {
 }
 
 /// Paths belong to the UI machine, which can have a different OS than the plugin host.
+/// A project to open: an absolute UI folder, or a Remote Development location as Open Recent
+/// lists them (`ssh://<config>/<path>`, `wsl://<distro>/<path>`, `devcontainer://<folder>/<path>`).
+fn validate_project_location(path: &str) -> Result<(), wit::Error> {
+    let remote = ["ssh://", "wsl://", "devcontainer://"].iter().find_map(|scheme| path.strip_prefix(scheme));
+    match remote {
+        Some(rest) => {
+            let ok = rest.find('/').is_some_and(|slash| slash > 0)
+                && path.len() <= 8192
+                && !path.chars().any(char::is_control);
+            if ok {
+                Ok(())
+            } else {
+                Err(wit::Error::Invalid("expected a remote location such as ssh://<config>/<path>".into()))
+            }
+        }
+        None => validate_ui_path(path),
+    }
+}
+
 fn validate_ui_path(path: &str) -> Result<(), wit::Error> {
     let b = path.as_bytes();
     let absolute = path.starts_with('/')
@@ -3007,7 +3026,19 @@ pub(crate) mod test_results_bindings {
 
 #[cfg(test)]
 mod project_ui_tests {
-    use super::validate_ui_path;
+    use super::{validate_project_location, validate_ui_path};
+
+    #[test]
+    fn opens_remote_locations_as_open_recent_lists_them() {
+        for path in ["ssh://ssh-dev-1/home/inovanet/code-server/PHP/www.a.de", "wsl://Debian/srv/app", "/work/repo"] {
+            assert!(validate_project_location(path).is_ok(), "{path:?}");
+        }
+        for path in ["ssh://", "ssh:///path", "ssh://host", "ssh://host/a\nb", "http://x/y", "repo"] {
+            assert!(validate_project_location(path).is_err(), "{path:?}");
+        }
+        assert!(validate_ui_path("ssh://ssh-dev-1/x").is_err(), "other UI paths stay folders");
+    }
+
     #[test]
     fn validates_ui_paths_without_using_the_plugin_hosts_os() {
         for path in ["/work/repo", "C:/work/repo", r"C:\work\repo", r"\\server\share\repo"] {
