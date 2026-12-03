@@ -43,14 +43,18 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          if ! gh release view "$TAG" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+          # An existing release of the tag (also a draft of an earlier, failed run), else a new draft.
+          # The id comes from the API directly: a fresh draft can take a moment to show in listings.
+          id="$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq ".[] | select(.tag_name == \"$TAG\") | .id" | head -1)"
+          if [ -z "$id" ]; then
             base="${TAG%%-kevinide*}"
-            gh release create "$TAG" -R "$GITHUB_REPOSITORY" --draft --verify-tag \
-              --title "KevinIDE ${TAG#v}" \
-              --notes "KevinIDE ${TAG#v}: INOVANET build of OpenIDEA ${base} (https://github.com/l0ng-ai/openidea/releases/tag/${base}). Linux x64: .deb or AppImage. Remote projects download their server from this release."
+            id="$(gh api -X POST "repos/$GITHUB_REPOSITORY/releases" \
+              -f tag_name="$TAG" -f name="KevinIDE ${TAG#v}" -F draft=true \
+              -f body="KevinIDE ${TAG#v}: INOVANET build of OpenIDEA ${base} (https://github.com/l0ng-ai/openidea/releases/tag/${base}). Linux x64: .deb or AppImage. Remote projects download their server from this release." \
+              --jq .id)"
           fi
-          id="$(gh api "repos/$GITHUB_REPOSITORY/releases" --paginate --jq ".[] | select(.tag_name == \"$TAG\") | .id" | head -1)"
           test -n "$id"
+          echo "release id $id"
           echo "id=$id" >> "$GITHUB_OUTPUT"
 
   desktop:
