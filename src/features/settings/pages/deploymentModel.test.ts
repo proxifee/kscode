@@ -5,12 +5,14 @@ import {
   fixDefaultServer,
   folderWithin,
   formatExcludes,
+  joinRemoteRoot,
   newGroup,
   newServer,
   nextServerName,
   parseExcludes,
   pruneGroups,
   remoteParent,
+  remoteRootPath,
   removeMapping,
   toggleGroupServer,
   updateMapping,
@@ -119,5 +121,19 @@ describe("chosen mapping folders", () => {
     expect(folderWithin("/var/www", "/var/wwwroot")).toBeNull();
     expect(folderWithin("/var/www", "/srv")).toBeNull();
     expect(folderWithin("", "/srv")).toBeNull();
+  });
+
+  it("are relative to a server root path of `/` (the FTP login folder)", () => {
+    expect(folderWithin("/", "/html/typo3/fileadmin")).toBe("html/typo3/fileadmin");
+    expect(folderWithin("/", "/html/shop/")).toBe("html/shop");
+    expect(folderWithin("/", "/")).toBe("");
+    expect(folderWithin("/", "html")).toBeNull();
+    expect(remoteRootPath(" / ")).toBe("/");
+    expect(remoteRootPath("/html/")).toBe("/html");
+    expect(remoteRootPath("")).toBe("");
+    expect(joinRemoteRoot("/", "/html/typo3")).toBe("/html/typo3");
+    expect(joinRemoteRoot("/", "")).toBe("/");
+    expect(joinRemoteRoot("/html", "typo3")).toBe("/html/typo3");
+    expect(joinRemoteRoot("/html", "")).toBe("/html");
   });
 });
