@@ -15,9 +15,11 @@ const ROOT_ONLY = new Set(["viewBox", "width", "height", "id", "version"]);
 
 /**
  * `Icon` keeps only the root's viewBox and draws on `fill="none"`: move the
- * root's other attributes onto a group, with SVG's default black fill.
+ * root's other attributes onto a group, with SVG's default black fill. Every
+ * SVG a plugin ships goes through this (its own icon, view and file icons): an
+ * icon stroked on its root (`<svg stroke="#E0883A">`) is otherwise invisible.
  */
-function standalone(svg: string): string {
+export function standalone(svg: string): string {
   const open = svg.indexOf("<svg");
   const start = svg.indexOf(">", open) + 1;
   const end = svg.lastIndexOf("</svg>");
