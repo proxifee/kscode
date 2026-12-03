@@ -42,9 +42,10 @@ pub fn view_invocation(
 }
 
 /// Content of a plugin view (`doc`: the document of a custom editor; `editor`: for
-/// a tool window, the window's active editor, as commands get it).
+/// a tool window, the window's active editor, as commands get it). KsCode: allowed without a
+/// project (a Welcome screen page, `location = "welcome"`); a project still has to be trusted.
 #[allow(clippy::too_many_arguments)]
-#[command(trust = trusted)]
+#[command(trust = outside_restricted)]
 pub async fn plugin_view_render(
     host: &crate::Host,
     plugins: &Arc<PluginHost>,
@@ -62,7 +63,7 @@ pub async fn plugin_view_render(
 
 /// A user action in a plugin view or custom editor (`doc`, `editor`: as for rendering).
 #[allow(clippy::too_many_arguments)]
-#[command(trust = trusted)]
+#[command(trust = outside_restricted)]
 pub async fn plugin_view_event(
     host: &crate::Host,
     plugins: &Arc<PluginHost>,
@@ -145,6 +146,21 @@ mod tests {
         assert_eq!((editor.path.to_string_lossy().as_ref(), editor.selections.as_slice()), ("/p/a.rs", &[range][..]));
         assert_eq!(inv.client.as_deref(), Some("main"));
         assert!(view_invocation(&host, "main", None, None).unwrap().editor.is_none());
+    }
+
+    /// KsCode: a Welcome screen page (no project) renders and gets its events; a project window
+    /// still needs the project trusted.
+    #[tokio::test]
+    async fn plugin_views_render_without_a_project() {
+        use crate::catalogue::TrustClass;
+        let dispatcher = crate::rpc::Dispatcher::standard();
+        for command in ["plugin_view_render", "plugin_view_event"] {
+            assert_eq!(dispatcher.trust(command), Some(TrustClass::OutsideRestricted), "{command}");
+        }
+        let tmp = tempfile::tempdir().unwrap();
+        let host = Host::new(HostConfig::for_test(tmp.path()));
+        assert!(host.authorize("welcome", TrustClass::OutsideRestricted).is_ok());
+        assert!(host.authorize("welcome", TrustClass::Trusted).is_err());
     }
 }
 
