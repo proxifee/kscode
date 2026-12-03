@@ -1,8 +1,8 @@
 name: Release
 on:
   push:
-    # KevinIDE: its tags (`v…-kevinide.N`) are built by kevinide-release.yml, not the upstream matrix.
-    tags: ["v*", "!v*-kevinide.*"]
+    # KsCode: its tags (`v…-kscode.N`) are built by kscode-release.yml, not the upstream matrix.
+    tags: ["v*", "!v*-kscode.*"]
   workflow_dispatch:
     inputs:
       tag:
