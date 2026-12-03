@@ -644,6 +644,31 @@ fn versioned_background_edits_are_marked_non_undoable() {
     );
 }
 
+/// kscode C12: a plugin putting back the file's text (taking back typing in a file a colleague
+/// holds) leaves the document clean, as undo does: a modified one would be saved, and uploaded,
+/// when the editor loses focus.
+#[test]
+fn backend_edits_back_to_the_disk_text_leave_the_document_clean() {
+    let f = fixture();
+    let path = f.root.join("locked.txt");
+    fs::write(&path, "alpha\n").unwrap();
+    let id = f.docs.open(&path).unwrap().id;
+    let v = f.docs.edit(id, 0, change(0, 0, "x")).unwrap();
+    assert!(f.docs.is_dirty(id).unwrap());
+    let all = |text: &str| [TextEdit { range: Range::new(Pos::new(0, 0), Pos::new(1, 0)), new_text: text.into() }];
+    let v = f.docs.apply_background_edits_at(id, v, &all("alpha\n")).unwrap().unwrap();
+    assert!(!f.docs.is_dirty(id).unwrap(), "background edit back to the disk text");
+    let v = f.docs.apply_edits_at(id, v, &all("beta\n")).unwrap().unwrap();
+    assert!(f.docs.is_dirty(id).unwrap(), "a real change stays modified");
+    f.docs.apply_edits_at(id, v, &all("alpha\n")).unwrap().unwrap();
+    assert!(!f.docs.is_dirty(id).unwrap(), "command edit back to the disk text");
+    f.docs.apply_edits(id, &all("gamma\n")).unwrap();
+    assert!(f.docs.is_dirty(id).unwrap());
+    f.docs.replace_all(id, "alpha\n").unwrap();
+    assert!(!f.docs.is_dirty(id).unwrap(), "replace_all back to the disk text");
+    assert_eq!(dirty_events(&f.events.lock()), vec![true, false, true, false, true, false]);
+}
+
 #[test]
 fn external_change_in_two_places_patches_each() {
     let f = fixture();
