@@ -4236,7 +4236,7 @@
   "Warn when committing in detached HEAD or during rebase": "在分离的 HEAD 中或变基期间提交时发出警告",
   "Warning": "警告",
   "Welcome": "欢迎",
-  "Welcome to KevinIDE": "欢迎使用 KevinIDE",
+  "Welcome to KsCode": "欢迎使用 KsCode",
   "What's New": "新功能",
   "When caret is moved": "移动光标时",
   "When files are created": "创建文件时",
