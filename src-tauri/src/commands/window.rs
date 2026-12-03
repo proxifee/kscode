@@ -640,7 +640,8 @@ pub fn updates_configured<R: tauri::Runtime>(app: &AppHandle<R>) -> bool {
     !config_endpoints(app).is_empty() || update_endpoint_env().is_some()
 }
 
-const CNB_ENDPOINT: &str = "https://cnb.cool/l0ng-ai/openidea/-/releases/latest/download/latest.json";
+// KevinIDE has no mirror; its manifest is signed with the fork's key (OpenIDEA's would not verify).
+const CNB_ENDPOINT: &str = "https://github.com/proxifee/kevinide/releases/latest/download/latest.json";
 
 fn config_endpoints<R: tauri::Runtime>(app: &AppHandle<R>) -> Vec<String> {
     app.config()
