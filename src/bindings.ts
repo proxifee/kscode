@@ -20353,12 +20353,24 @@ export type Workspace_Deserialize = {
 	version: number,
 	name: string,
 	projects: string[],
+	/**
+	 *  KsCode: names the Project view shows for projects instead of their folder names (e.g. the
+	 *  folder names of a VS Code `config.code-workspace`). Keyed by project path, as written in
+	 *  `projects`; loaded keyed by the projects' normalized paths.
+	 */
+	names?: { [key in string]: string },
 };
 
 export type Workspace_Serialize = {
 	version: number,
 	name: string,
 	projects: string[],
+	/**
+	 *  KsCode: names the Project view shows for projects instead of their folder names (e.g. the
+	 *  folder names of a VS Code `config.code-workspace`). Keyed by project path, as written in
+	 *  `projects`; loaded keyed by the projects' normalized paths.
+	 */
+	names?: { [key in string]: string },
 };
 
 export type Worktree = {

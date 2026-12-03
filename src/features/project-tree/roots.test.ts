@@ -162,6 +162,22 @@ describe("creating packages", () => {
   });
 });
 
+it("labels workspace members with the names the workspace gives them (KsCode)", () => {
+  const workspace = {
+    version: 1,
+    name: "shop.de",
+    projects: ["/w/_1722937397", "/w/typo3"],
+    names: { "/w/_1722937397": "Shopware 5" },
+  };
+  useProject.setState({ project: { root: "/w", name: "shop.de", workspace } } as never);
+  initProjectTree("/w", "shop.de", workspace.projects);
+  const roots = selectModel(useProjectTree.getState()).roots.map((r) => [r.path, r.label]);
+  expect(roots).toContainEqual(["/w/_1722937397", "Shopware 5"]);
+  expect(roots).toContainEqual(["/w/typo3", "typo3"]);
+  useProject.setState({ project: null } as never);
+  initProjectTree(null);
+});
+
 it("shows manifest members in name order in workspace Project and Project Files views", () => {
   for (const mode of ["project", "projectFiles"] as const) {
     initProjectTree("/workspace", "Workspace", ["/z", "/a"]);
