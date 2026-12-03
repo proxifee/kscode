@@ -48,7 +48,7 @@ import {
   type ToolWindowAnchor,
 } from "@/workbench/contributions";
 import { pluginsBackend } from "./backend";
-import { pluginIconName } from "./pluginIcon";
+import { pluginIconName, standalone } from "./pluginIcon";
 import { projectMarkerIcon, type MarkerIconDecl } from "./markerIcons";
 import { usePlugins } from "./store";
 import { pluginActionId } from "./points";
@@ -502,10 +502,10 @@ function projectFileIcon(pluginId: string, decl: FileIconDecl): () => void {
       const unregister = registerExternalIcons(
         dark
           ? [
-              [name, light],
-              [`${name}_dark`, dark],
+              [name, standalone(light)],
+              [`${name}_dark`, standalone(dark)],
             ]
-          : [[name, light]],
+          : [[name, standalone(light)]],
       );
       const remove =
         decl.patterns.length > 0
@@ -584,7 +584,7 @@ function projectView(pluginId: string, decl: ViewDecl, index: number): () => voi
         const svg = assets.find(([id]) => id === `viewIcon/${decl.id}`)?.[1];
         if (!svg) return;
         const name = `ext:${pluginId}/view-${decl.id}`;
-        unregisterIcon = registerExternalIcons([[name, svg]]);
+        unregisterIcon = registerExternalIcons([[name, standalone(svg)]]);
         setIcon(name);
       })
       .catch((e: unknown) => console.warn(`plugin ${pluginId}: view icon ${decl.id}`, e));
