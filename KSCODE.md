@@ -60,10 +60,24 @@ git push --force-with-lease origin kscode
 git tag v0.1.60-kscode.1 && git push origin v0.1.60-kscode.1
 ```
 
-## Installing on Manjaro
+## Installing (all INOVANET PCs are Linux x64)
 
-- AppImage: download, `chmod +x`, run; or
-- `.deb` via `debtap` / an own `PKGBUILD` (`kscode-bin`). It installs `/usr/bin/kscode`, so the
-  AUR package `openidea-bin` can stay as a fallback.
-- Plugins: KsCode has its own plugin folder (`~/.local/share/de.inovanet.kscode/plugins`); install
-  INOVANET plugins there via Plugins › Install from Disk, or link them in its `links.json`.
+One command per PC, as the user (no root):
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/proxifee/kscode/kscode/scripts/install-kscode.sh | bash
+```
+
+`scripts/install-kscode.sh` downloads the latest release's AppImage (checked against GitHub's checksum),
+installs `~/.local/bin/kscode` with a start menu entry and icon, takes over OpenIDEA's settings on the
+first install, and links the INOVANET plugins from the dev server (`PHP-Entwicklung:/home/inovanet/code-server/PHP/.kscode-plugins/*.oiplugin`).
+Needs FUSE 2 for AppImages (`sudo pacman -S fuse2` / `sudo apt install libfuse2t64`). Running it again
+reinstalls and refreshes the plugins.
+
+- **Updates**: KsCode updates itself from this repository's releases (at start and every 4 hours).
+- **Remote projects**: KsCode installs its server on the host (e.g. 192.168.1.190) when connecting.
+- **Plugins**: new plugin version → `openidea-plugin pack <dir> --out <id>-<version>.oiplugin`, put it in
+  the folder above (remove the old one), run the install script again. KsCode asks once for the
+  plugins' permissions.
+- Ubuntu/Debian alternative: the release's `.deb` (`sudo apt install ./KsCode_<version>_amd64.deb`).
+- OpenIDEA (e.g. AUR `openidea-bin`) can stay installed next to KsCode: own app id, own settings.
