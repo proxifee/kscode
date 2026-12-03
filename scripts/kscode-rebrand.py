@@ -82,6 +82,12 @@ def replace_all() -> None:
             problems.append(f"{rel}: neither {old!r} nor {new!r} found")
 
 
+def same_markup(a: str, b: str) -> bool:
+    """Equal apart from layout: the pre-commit hook's prettier rewraps the splash svgs."""
+    norm = lambda s: re.sub(r"\s*(/?>)", r"\1", re.sub(r"\s+", " ", s)).replace("> ", ">").replace(" <", "<")
+    return norm(a) == norm(b)
+
+
 def splash() -> None:
     path = ROOT / "index.html"
     text = path.read_text()
@@ -89,12 +95,12 @@ def splash() -> None:
     logo = re.search(r'<svg class="splash-logo".*?</svg>', text, re.S)
     if not logo:
         problems.append("index.html: splash logo not found")
-    elif logo.group(0) != SPLASH_LOGO:
+    elif not same_markup(logo.group(0), SPLASH_LOGO):
         text = text[: logo.start()] + SPLASH_LOGO + text[logo.end() :]
     word = re.search(r'(<!--[^>]*?-->\s*)?<svg class="splash-wordmark".*?</svg>', text, re.S)
     if not word:
         problems.append("index.html: splash wordmark not found")
-    elif word.group(0) != SPLASH_WORDMARK:
+    elif not same_markup(word.group(0), SPLASH_WORDMARK):
         text = text[: word.start()] + SPLASH_WORDMARK + text[word.end() :]
     write(path, text, before)
 
