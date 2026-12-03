@@ -48,9 +48,17 @@ jobs:
           id="$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq ".[] | select(.tag_name == \"$TAG\") | .id" | head -1)"
           if [ -z "$id" ]; then
             base="${TAG%%-kscode*}"
+            # The fork follows upstream main (KSCODE.md): name the upstream commit it is built on.
+            upstream="$(gh api "repos/l0ng-ai/openidea/compare/main...${GITHUB_REPOSITORY%%/*}:${GITHUB_REPOSITORY#*/}:${TAG}" \
+              --jq '.merge_base_commit.sha' 2>/dev/null | cut -c1-9 || true)"
+            if [ -n "$upstream" ]; then
+              built_from="OpenIDEA main at ${upstream} (https://github.com/l0ng-ai/openidea/commit/${upstream}, after ${base})"
+            else
+              built_from="OpenIDEA ${base} (https://github.com/l0ng-ai/openidea/releases/tag/${base})"
+            fi
             id="$(gh api -X POST "repos/$GITHUB_REPOSITORY/releases" \
               -f tag_name="$TAG" -f name="KsCode ${TAG#v}" -F draft=true \
-              -f body="KsCode ${TAG#v}: INOVANET build of OpenIDEA ${base} (https://github.com/l0ng-ai/openidea/releases/tag/${base}). Linux x64: .deb or AppImage. Remote projects download their server from this release." \
+              -f body="KsCode ${TAG#v}: INOVANET build of ${built_from}. Linux x64: .deb or AppImage. Remote projects download their server from this release." \
               --jq .id)"
           fi
           test -n "$id"
