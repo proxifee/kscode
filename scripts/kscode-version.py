@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""KevinIDE: sets the version everywhere it lives, as upstream's release-prepare does.
+"""KsCode: sets the version everywhere it lives, as upstream's release-prepare does.
 
-    python3 scripts/kevinide-version.py 0.1.60-kevinide.1
+    python3 scripts/kscode-version.py 0.1.60-kscode.1
 
 Cargo.toml ([workspace.package]), package.json, src-tauri/tauri.conf.json and the workspace members
 in Cargo.lock (packages without `source`). Then commit and tag `v<version>`.
@@ -13,8 +13,8 @@ import sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 
-if len(sys.argv) != 2 or not re.fullmatch(r"\d+\.\d+\.\d+-kevinide\.\d+", sys.argv[1].lstrip("v")):
-    sys.exit("usage: kevinide-version.py <openidea version>-kevinide.<n>, e.g. 0.1.60-kevinide.1")
+if len(sys.argv) != 2 or not re.fullmatch(r"\d+\.\d+\.\d+-kscode\.\d+", sys.argv[1].lstrip("v")):
+    sys.exit("usage: kscode-version.py <openidea version>-kscode.<n>, e.g. 0.1.60-kscode.1")
 new = sys.argv[1].lstrip("v")
 
 cargo = ROOT / "Cargo.toml"
@@ -52,4 +52,4 @@ for i in range(1, len(blocks)):
         count += 1
 lock.write_text("\n[[package]]\n".join(blocks))
 print(f"{old} -> {new}: Cargo.toml, package.json, tauri.conf.json, Cargo.lock ({count} packages)")
-print(f'next: git commit -am "chore(kevinide): v{new}" && git tag v{new}')
+print(f'next: git commit -am "chore(kscode): v{new}" && git tag v{new}')

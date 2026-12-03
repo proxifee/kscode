@@ -3806,7 +3806,7 @@
   "Warn when committing in detached HEAD or during rebase": "Предупреждать при коммите в состоянии detached HEAD или во время rebase",
   "Warning": "Предупреждение",
   "Welcome": "Добро пожаловать",
-  "Welcome to KevinIDE": "Добро пожаловать в KevinIDE",
+  "Welcome to KsCode": "Добро пожаловать в KsCode",
   "What's New": "Что нового",
   "When caret is moved": "При перемещении каретки",
   "When files are created": "При создании файлов",
