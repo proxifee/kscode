@@ -1482,6 +1482,24 @@ export function registerSettingsPage(page: SettingsPageContribution): () => void
     });
 }
 
+/**
+ * A page a plugin adds to the Welcome screen's navigation (KsCode: a plugin view declared with
+ * `location = "welcome"`), shown beside Projects, Customize and Plugins.
+ */
+export interface WelcomePageContribution {
+  /** `<plugin id>/<view id>`. */
+  id: string;
+  title: string;
+  component: ComponentType;
+}
+
+export const useWelcomePages = create<{ pages: WelcomePageContribution[] }>(() => ({ pages: [] }));
+
+export function registerWelcomePage(page: WelcomePageContribution): () => void {
+  useWelcomePages.setState((s) => ({ pages: [...s.pages.filter((p) => p.id !== page.id), page] }));
+  return () => useWelcomePages.setState((s) => ({ pages: s.pages.filter((p) => p !== page) }));
+}
+
 /** Registers a batch of settings pages in one store update; returns a batched disposer. */
 export function registerSettingsPages(list: SettingsPageContribution[]): () => void {
   if (!list.length) return () => {};
