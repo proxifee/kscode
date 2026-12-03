@@ -140,6 +140,11 @@ pub fn forwarded(event: &PluginEvent) -> bool {
     if let PluginEvent::ExecuteCommand { id, .. } = event {
         return plugin_command(id);
     }
+    // KsCode: a plugin in a remote window opens another Remote Development project (the
+    // INOVANET project list); never a folder of the desktop machine.
+    if let PluginEvent::OpenProject { path, .. } = event {
+        return ["ssh://", "wsl://", "devcontainer://"].iter().any(|scheme| path.starts_with(scheme));
+    }
     matches!(
         event,
         PluginEvent::RunTargetsChanged
@@ -649,6 +654,19 @@ mod tests {
             id: id.into(),
             arg: Some(r"\\host.example\share\pkg".into()),
             chain: vec!["tools".into()],
+        }
+    }
+
+    #[test]
+    fn a_server_opens_only_remote_projects_in_the_desktop_window() {
+        let open = |path: &str| PluginEvent::OpenProject {
+            plugin_id: "inovanet.deploy".into(),
+            path: path.into(),
+            new_window: false,
+        };
+        assert!(forwarded(&open("ssh://ssh-dev-1/home/inovanet/code-server/PHP/www.a.de")));
+        for path in ["/home/me/project", "C:/work/repo", r"\\host\share\repo"] {
+            assert!(!forwarded(&open(path)), "{path}");
         }
     }
 
