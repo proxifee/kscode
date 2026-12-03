@@ -35,7 +35,17 @@ for tool in curl python3 sha256sum; do command -v "$tool" >/dev/null || die "$to
 
 # AppImages need FUSE 2 (libfuse.so.2). KsCode's self-update replaces the AppImage file, so it is
 # not unpacked instead.
-if ! ldconfig -p 2>/dev/null | grep -q 'libfuse\.so\.2'; then
+has_fuse2() {
+  local d cache
+  for d in /usr/lib /usr/lib64 /lib /lib64 /usr/lib/x86_64-linux-gnu /lib/x86_64-linux-gnu; do
+    [ -e "$d/libfuse.so.2" ] && return 0
+  done
+  # no pipe into `grep -q`: with pipefail, ldconfig's SIGPIPE would turn a match into "missing";
+  # Debian keeps ldconfig in /sbin, outside a user's PATH
+  cache="$({ ldconfig -p || /sbin/ldconfig -p || /usr/sbin/ldconfig -p; } 2>/dev/null || true)"
+  grep -q 'libfuse\.so\.2' <<<"$cache"
+}
+if ! has_fuse2; then
   warn "FUSE 2 (libfuse.so.2) is missing – AppImages can't start without it. Install it, then run this again:"
   warn "  Manjaro/Arch: sudo pacman -S fuse2     Ubuntu/Debian: sudo apt install libfuse2t64 (older: libfuse2)"
   exit 1
