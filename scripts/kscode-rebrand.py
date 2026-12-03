@@ -1,17 +1,17 @@
 #!/usr/bin/env python3
-"""KevinIDE: puts the name "KevinIDE" and its logo where OpenIDEA shows its own name.
+"""KsCode: puts the name "KsCode" and its logo where OpenIDEA shows its own name.
 
-Run it after moving the fork onto a new OpenIDEA release (see KEVINIDE.md):
+Run it after moving the fork onto a new OpenIDEA release (see KSCODE.md):
 
-    python3 scripts/kevinide-rebrand.py          # apply
-    python3 scripts/kevinide-rebrand.py --check  # only report what is not rebranded yet
+    python3 scripts/kscode-rebrand.py          # apply
+    python3 scripts/kscode-rebrand.py --check  # only report what is not rebranded yet
 
 It is idempotent. When upstream moved or reworded one of the spots, it stops with the file and
 the text it could not find, so the list below can be adapted. Product names in hints, error
 messages and plugin-facing names (`openidea:plugin`, `.openidea/`, `openidea-server`) stay
 OpenIDEA on purpose: fewer conflicts when updating, and the plugin API stays compatible.
 
-What it does not touch (committed once, see KEVINIDE-CHANGES.md): tauri.conf.json, the icons,
+What it does not touch (committed once, see KSCODE-CHANGES.md): tauri.conf.json, the icons,
 the update/server URLs, the workflows.
 """
 
@@ -21,7 +21,7 @@ import re
 import sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-NAME = "KevinIDE"
+NAME = "KsCode"
 CHECK = "--check" in sys.argv
 problems: list[str] = []
 changed: list[str] = []
@@ -29,7 +29,7 @@ changed: list[str] = []
 # (file, old, new): every occurrence of `old` becomes `new`; done when only `new` is left.
 REPLACE = [
     ("src/workbench/TitleBar.tsx", 'const label = name ?? "OpenIDEA";', f'const label = name ?? "{NAME}";'),
-    ("src/workbench/Workbench.tsx", "icons/source/openidea-mark.svg", "icons/source/kevinide-mark.svg"),
+    ("src/workbench/Workbench.tsx", "icons/source/openidea-mark.svg", "icons/source/kscode-mark.svg"),
     ("src/workbench/Workbench.tsx", "<span>OpenIDEA</span>", f"<span>{NAME}</span>"),
     ("src/workbench/Welcome.tsx", "<T>OpenIDEA</T>", f"<T>{NAME}</T>"),
     ("src/workbench/Welcome.tsx", 'title="Welcome to OpenIDEA"', f'title="Welcome to {NAME}"'),
@@ -48,18 +48,17 @@ REPLACE = [
 ]
 
 SPLASH_LOGO = """<svg class="splash-logo" viewBox="22 24 56 56" aria-hidden="true">
-        <rect x="22" y="26" width="56" height="52" rx="12" fill="#0E7C86" />
-        <rect x="27" y="26" width="46" height="42" rx="9" fill="#13232B" />
-        <rect x="35.6" y="36" width="3.2" height="16.5" fill="#F2F5F7" />
-        <path d="M38.8 46.2 L45.6 39.4 M40.2 44.6 L46.4 52.5" stroke="#F2F5F7" stroke-width="3.1" stroke-linecap="square" fill="none" />
-        <rect x="50.4" y="42" width="3.2" height="10.5" fill="#F2F5F7" />
-        <circle cx="52" cy="38.3" r="1.95" fill="#F29A2E" />
-        <rect x="57.2" y="50" width="7.6" height="2.5" fill="#F29A2E" />
+        <rect x="22" y="26" width="56" height="52" rx="12" fill="#4B3FD1" />
+        <rect x="27" y="26" width="46" height="42" rx="9" fill="#16142B" />
+        <rect x="34.2" y="36" width="3.2" height="16.5" fill="#F4F2FF" />
+        <path d="M37.4 46.2 L44.2 39.4 M38.8 44.6 L45 52.5" stroke="#F4F2FF" stroke-width="3.1" stroke-linecap="square" fill="none" />
+        <path d="M57.8 42.6 H52.2 A2.65 2.65 0 0 0 52.2 47.9 H55.2 A2.65 2.65 0 0 1 55.2 53.2 H49.6" stroke="#F4F2FF" stroke-width="3" stroke-linecap="square" fill="none" />
+        <rect x="61" y="50.7" width="6.6" height="2.5" fill="#FFB020" />
       </svg>"""
 
-SPLASH_WORDMARK = f"""<!-- KevinIDE: the wordmark as text (no outlines of the name in Inter at hand); same box as upstream's. -->
+SPLASH_WORDMARK = f"""<!-- KsCode: the wordmark as text (no outlines of the name in Inter at hand); same box as upstream's. -->
       <svg class="splash-wordmark" viewBox="0 -1984 9994 2478" role="img" aria-label="{NAME}">
-        <text x="0" y="0" fill="currentColor" font-family="Inter, 'Noto Sans', system-ui, sans-serif" font-weight="500" font-size="2050" textLength="9900" lengthAdjust="spacingAndGlyphs">{NAME}</text>
+        <text x="4997" y="0" text-anchor="middle" fill="currentColor" font-family="Inter, 'Noto Sans', system-ui, sans-serif" font-weight="500" font-size="2100">{NAME}</text>
       </svg>"""
 
 
@@ -90,12 +89,12 @@ def splash() -> None:
     logo = re.search(r'<svg class="splash-logo".*?</svg>', text, re.S)
     if not logo:
         problems.append("index.html: splash logo not found")
-    elif "#0E7C86" not in logo.group(0):
+    elif logo.group(0) != SPLASH_LOGO:
         text = text[: logo.start()] + SPLASH_LOGO + text[logo.end() :]
     word = re.search(r'(<!--[^>]*?-->\s*)?<svg class="splash-wordmark".*?</svg>', text, re.S)
     if not word:
         problems.append("index.html: splash wordmark not found")
-    elif f'aria-label="{NAME}"' not in word.group(0):
+    elif word.group(0) != SPLASH_WORDMARK:
         text = text[: word.start()] + SPLASH_WORDMARK + text[word.end() :]
     write(path, text, before)
 
