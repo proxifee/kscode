@@ -447,3 +447,44 @@ async fn automatic_upload_to_a_default_group_reaches_each_of_its_servers() {
     assert!(deleted.errors.is_empty(), "{deleted:?}");
     assert!(!staging.join("app/src/a.txt").exists() && !live.join("app/src/a.txt").exists());
 }
+
+/// A project of two folders with servers of their own (Shopware and TYPO3), uploaded through a
+/// default group: a save reaches only the server mapping the file. The other server is not
+/// contacted at all – here its root does not exist, which would be an error if it were.
+#[tokio::test]
+async fn automatic_upload_to_a_group_skips_servers_without_a_mapping_for_the_file() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().join("project");
+    let shop = tmp.path().join("shop-server");
+    for dir in [root.join("shop"), root.join("typo3"), shop.clone()] {
+        std::fs::create_dir_all(dir).unwrap();
+    }
+    std::fs::write(root.join("shop/a.txt"), "v1").unwrap();
+    let mut settings = settings(&shop);
+    settings.deployment.servers[0].mappings[0].local = "shop".into();
+    settings.deployment.servers.push(DeploymentServer {
+        id: "typo3".into(),
+        kind: DeploymentType::Local,
+        root_path: tmp.path().join("not-there").to_string_lossy().into_owned(),
+        mappings: vec![DeploymentMapping { local: "typo3".into(), deployment: "html".into(), ..Default::default() }],
+        ..Default::default()
+    });
+    settings.deployment.groups.push(DeploymentGroup {
+        id: "folders".into(),
+        name: "Folders".into(),
+        servers: vec!["local".into(), "typo3".into()],
+    });
+    settings.deployment.default_server = "folders".into();
+
+    let service = service(tmp.path());
+    let saved = service.on_saved(&settings, &root, &root.join("shop/a.txt")).await.unwrap().unwrap();
+    assert_eq!((saved.files, saved.errors.len()), (1, 0), "{saved:?}");
+    assert_eq!(std::fs::read_to_string(shop.join("app/a.txt")).unwrap(), "v1");
+    // a file no server maps: nothing to do, no connection
+    std::fs::write(root.join("other.txt"), "x").unwrap();
+    assert!(service.on_saved(&settings, &root, &root.join("other.txt")).await.is_none());
+    std::fs::remove_file(root.join("shop/a.txt")).unwrap();
+    let deleted = service.on_deleted(&settings, &root, &[root.join("shop/a.txt")]).await.unwrap().unwrap();
+    assert!(deleted.errors.is_empty(), "{deleted:?}");
+    assert!(!shop.join("app/a.txt").exists());
+}
