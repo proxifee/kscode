@@ -24,6 +24,8 @@ import {
 } from "@/ui";
 import {
   localPathForRemote,
+  mappedLocal,
+  mappingRole,
   remoteHostTargets,
   remoteName,
   remoteParent,
@@ -93,6 +95,15 @@ export function RemoteHostView() {
     return map;
   }, [tree.listings]);
   const uploadFolder = useRemoteUploadDrop(view, target ?? null, tree.error ? null : tree.root, byPath);
+  const projectRoot = useProject((s) => s.project?.root ?? null);
+  // The deployment path of the project, as PhpStorm shows it: "↔ <local folder>" next to the mapped folder.
+  const mappedDetail = (e: RemoteEntry) => {
+    const local = e.isDir ? mappedLocal(e.path, tree.mappings) : null;
+    if (local === null) return undefined;
+    const rel =
+      projectRoot && local.startsWith(projectRoot) ? local.slice(projectRoot.length).replace(/^\/+/, "") : local;
+    return `↔ ${rel || tx("Project root")}`;
+  };
 
   if (!targets.length || !target)
     return (
@@ -332,14 +343,23 @@ export function RemoteHostView() {
             isExpandable={(e) => e.isDir}
             loadChildren={(e) => loadFolder(target, e.path)}
             getIcon={(e) => (e.isDir ? "folder" : fileIconName(e.name))}
-            getDetail={(e) => tree.folderErrors[e.path]}
+            getDetail={(e) => tree.folderErrors[e.path] ?? mappedDetail(e)}
             expanded={tree.expanded}
             onExpandedChange={(expanded) => patchTree(target.id, { expanded })}
             selected={selected}
             onSelectionChange={(s) => setSelected(s)}
             multiSelect
             speedSearch
-            rowClassName={(entry) => (entry.path === uploadFolder ? styles.dropTarget : undefined)}
+            rowClassName={(entry) => {
+              const role = entry.isDir ? mappingRole(entry.path, tree.mappings) : null;
+              return (
+                clsx(
+                  entry.path === uploadFolder && styles.dropTarget,
+                  role === "mapped" && styles.mappedFolder,
+                  role === "ancestor" && styles.towardMapping,
+                ) || undefined
+              );
+            }}
             onActivate={(e) => !e.isDir && void openRemote(target, e)}
             onContextMenu={(node, selection, e) => showContextMenu(e, menuFor(node, selection))}
             getDragData={(nodes) => ({

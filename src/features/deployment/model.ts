@@ -266,6 +266,53 @@ export function remoteName(path: string): string {
   return trimmed.slice(trimmed.lastIndexOf("/") + 1) || "/";
 }
 
+const trimRemote = (p: string) => (p.length > 1 ? p.replace(/\/+$/, "") : p);
+const isBelow = (path: string, folder: string) =>
+  folder === "/" ? path !== "/" && path.startsWith("/") : path.startsWith(`${folder}/`);
+
+/**
+ * A remote folder's place in the project's mappings, for the Remote Host: a mapped folder,
+ * a folder on the way to one, or neither (as PhpStorm marks the deployment path).
+ */
+export function mappingRole(remotePath: string, mappings: readonly ResolvedMapping[]): "mapped" | "ancestor" | null {
+  const p = trimRemote(remotePath);
+  let ancestor = false;
+  for (const m of mappings) {
+    const d = trimRemote(m.deployment);
+    if (d === p) return "mapped";
+    if (isBelow(d, p)) ancestor = true;
+  }
+  return ancestor ? "ancestor" : null;
+}
+
+/** The local folder mapped onto exactly `remotePath`, if any. */
+export function mappedLocal(remotePath: string, mappings: readonly ResolvedMapping[]): string | null {
+  const p = trimRemote(remotePath);
+  return mappings.find((m) => trimRemote(m.deployment) === p)?.local ?? null;
+}
+
+/**
+ * The folders to expand, outermost first, so that every mapped folder below `root` shows with its
+ * contents (the mapped folders included). Mappings outside `root` are left out.
+ */
+export function foldersTowardMappings(root: string, mappings: readonly ResolvedMapping[]): string[] {
+  const r = trimRemote(root);
+  const out: string[] = [];
+  for (const m of mappings) {
+    const d = trimRemote(m.deployment);
+    if (!isBelow(d, r)) continue;
+    let current = r;
+    for (const part of d
+      .slice(r === "/" ? 1 : r.length + 1)
+      .split("/")
+      .filter(Boolean)) {
+      current = current === "/" ? `/${part}` : `${current}/${part}`;
+      if (!out.includes(current)) out.push(current);
+    }
+  }
+  return out;
+}
+
 /** The most specific backend-resolved mapping of a remote path; null when unmapped. */
 export function localPathForRemote(remotePath: string, mappings: readonly ResolvedMapping[]): string | null {
   let best: { len: number; local: string } | null = null;
