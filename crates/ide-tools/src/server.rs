@@ -9,9 +9,12 @@ use ide_core::{IdeError, IdeResult};
 use std::io::Read;
 use std::path::{Path, PathBuf};
 
-const RELEASES: &str = "https://github.com/l0ng-ai/openidea/releases/download";
+// KevinIDE: servers come from the fork's own releases (`kevinide-release.yml`), signed with the
+// fork's updater key. The upstream servers are signed with OpenIDEA's key and built from its code.
+const RELEASES: &str = "https://github.com/proxifee/kevinide/releases/download";
 /// The CNB copy of every published release (`cnb-mirror.yml`), the updater's other source.
-const CNB_RELEASES: &str = "https://cnb.cool/l0ng-ai/openidea/-/releases/download";
+/// KevinIDE has no mirror: the same GitHub releases.
+const CNB_RELEASES: &str = "https://github.com/proxifee/kevinide/releases/download";
 
 /// Where [`fetch`] downloads a server from.
 #[derive(Clone, Debug, Default)]
