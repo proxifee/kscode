@@ -76,7 +76,7 @@ function ProjectButton() {
     list.push({ kind: "separator" }, { kind: "action", action: "file.closeProject" });
     return list;
   }, [actions]);
-  const label = name ?? "OpenIDEA";
+  const label = name ?? "KevinIDE";
   return (
     <>
       <BarButton
