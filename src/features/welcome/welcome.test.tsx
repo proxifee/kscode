@@ -37,7 +37,7 @@ import { usePlatform } from "@/platform/platformInfo";
 import { useProject } from "@/platform/project";
 import { remoteLocation, useRemote } from "@/platform/remote";
 import { ContextMenuHost, resolveMenuItems } from "@/ui";
-import { registerSettingsPage } from "@/workbench/contributions";
+import { registerSettingsPage, registerWelcomePage } from "@/workbench/contributions";
 import { MessagesHost } from "@/workbench/messages";
 import { projectInitials } from "@/workbench/projectColor";
 import { handleListKey } from "./ProjectsPage";
@@ -388,6 +388,27 @@ describe("Welcome › navigation", () => {
     await act(async () => {});
     fireEvent.click(screen.getByRole("button", { name: "Plugins" }));
     expect(screen.getByText("plugin page")).toBeTruthy();
+    act(() => dispose());
+    expect(screen.getByRole("button", { name: "Projects" }).getAttribute("aria-current")).toBe("page");
+  });
+
+  it("lists a plugin's Welcome page under its title and shows it (KsCode)", async () => {
+    await renderWelcome();
+    const dispose = registerWelcomePage({
+      id: "inovanet.deploy/projects-start",
+      title: "INOVANET-Projekte",
+      component: () => <div>288 Projekte</div>,
+    });
+    await act(async () => {});
+    const nav = screen.getByRole("navigation", { name: "Welcome" });
+    expect(
+      within(nav)
+        .getAllByRole("button")
+        .map((b) => b.textContent),
+    ).toEqual(["Projects", "INOVANET-Projekte", "Customize"]);
+    fireEvent.click(screen.getByRole("button", { name: "INOVANET-Projekte" }));
+    expect(screen.getByText("288 Projekte")).toBeTruthy();
+    expect(screen.getByRole("region", { name: "INOVANET-Projekte" })).toBeTruthy();
     act(() => dispose());
     expect(screen.getByRole("button", { name: "Projects" }).getAttribute("aria-current")).toBe("page");
   });

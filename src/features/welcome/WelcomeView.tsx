@@ -8,7 +8,7 @@ import { useProject } from "@/platform/project";
 import { useRemoteProgress } from "@/platform/remote";
 import { stageLabel, useConnectDialog } from "@/features/remote-dev/model";
 import { Icon, IconButton, Menu, ProgressBar, Spinner, type MenuItem, Button, T } from "@/ui";
-import { useSettingsPages } from "@/workbench/contributions";
+import { useSettingsPages, useWelcomePages } from "@/workbench/contributions";
 import { ErrorBoundary, Slot } from "@/workbench/ErrorBoundary";
 import logo from "@/assets/openidea-logo.png";
 import { CustomizePage } from "./CustomizePage";
@@ -18,7 +18,8 @@ import { cancelReopen, useSession } from "./session";
 import styles from "./Welcome.module.css";
 import { ipcPath } from "@/platform/paths";
 
-export type WelcomePage = "projects" | "customize" | "plugins";
+/** `plugin:<plugin id>/<view id>`: a page a plugin adds (`location = "welcome"`, KsCode). */
+export type WelcomePage = "projects" | "customize" | "plugins" | `plugin:${string}`;
 
 /** Settings page id contributed by the plugins feature (embedded as Welcome › Plugins). */
 const PLUGINS_PAGE = "plugins";
@@ -153,9 +154,11 @@ export function WelcomeView() {
   const listOpening = useRecent((s) => s.opening);
   const opening = useProject((s) => s.opening);
   const Plugins = useSettingsPages((s) => s.pages.get(PLUGINS_PAGE)?.component);
+  const pluginPages = useWelcomePages((s) => s.pages);
   const [page, setPage] = useState<WelcomePage>("projects");
   const dropping = useFolderDrop();
-  const shown = page === "plugins" && !Plugins ? "projects" : page;
+  const pluginPage = pluginPages.find((p) => `plugin:${p.id}` === page);
+  const shown = (page === "plugins" && !Plugins) || (page.startsWith("plugin:") && !pluginPage) ? "projects" : page;
 
   useEffect(() => {
     void loadRecent();
@@ -179,6 +182,9 @@ export function WelcomeView() {
         <p className={styles.tagline}>{t("app.about.tagline")}</p>
         <nav className={styles.nav} aria-label={tx("Welcome")}>
           <NavItem id="projects" label="Projects" page={shown} onSelect={setPage} />
+          {pluginPages.map((p) => (
+            <NavItem key={p.id} id={`plugin:${p.id}`} label={p.title} page={shown} onSelect={setPage} />
+          ))}
           <NavItem id="customize" label="Customize" page={shown} onSelect={setPage} />
           {Plugins && <NavItem id="plugins" label="Plugins" page={shown} onSelect={setPage} />}
         </nav>
@@ -189,11 +195,24 @@ export function WelcomeView() {
       </aside>
       <section
         className={clsx(styles.content, shown === "plugins" && styles.contentPlugins)}
-        aria-label={shown === "projects" ? "Projects" : shown === "customize" ? "Customize" : "Plugins"}
+        aria-label={
+          pluginPage && shown !== "projects"
+            ? pluginPage.title
+            : shown === "projects"
+              ? "Projects"
+              : shown === "customize"
+                ? "Customize"
+                : "Plugins"
+        }
         aria-busy={opening || undefined}
       >
         {shown === "projects" && <ProjectsPage />}
         {shown === "customize" && <CustomizePage />}
+        {pluginPage && shown === `plugin:${pluginPage.id}` && (
+          <ErrorBoundary name={`welcome page ${pluginPage.id}`}>
+            <Slot component={pluginPage.component} />
+          </ErrorBoundary>
+        )}
         {shown === "plugins" && Plugins && (
           <ErrorBoundary name="welcome plugins page">
             <Slot component={Plugins} />
