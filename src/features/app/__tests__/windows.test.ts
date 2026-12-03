@@ -976,6 +976,21 @@ describe("explicit project-window requests", () => {
     expect(openProject).not.toHaveBeenCalled();
     expect(useProject.getState().project?.root).toBe("/p/old");
   });
+  it("opens a plugin's Remote Development location like Open Recent", async () => {
+    useProject.setState(projectState("/p/old") as never);
+    windowOpenRemote.mockResolvedValue(ok({ kind: "focused" }));
+    const action = windowActions().find((a) => a.id === "file.openProjectPath")!;
+    await action.run({
+      arg: { path: "ssh://ssh-dev-1/home/inovanet/code-server/PHP/www.a.de", newWindow: false },
+    } as never);
+    expect(windowOpenRemote).toHaveBeenCalledWith(
+      { kind: "ssh", config: "ssh-dev-1" },
+      "/home/inovanet/code-server/PHP/www.a.de",
+      false,
+    );
+    expect(windowOpenProject).not.toHaveBeenCalled();
+    expect(openProject).not.toHaveBeenCalled();
+  });
   it("keeps the ordinary unsaved-change guard for current-window opens", async () => {
     const { provideLeaveProjectGuard } = await import("@/platform/project");
     const dispose = provideLeaveProjectGuard(async () => false);
