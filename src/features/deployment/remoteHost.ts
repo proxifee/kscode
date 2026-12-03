@@ -1,7 +1,7 @@
 /** Remote Host tool window operations: list, open, create, rename, delete and download remote files. */
 import { tx, txTemplate } from "@/platform/i18n";
 import { choosePath, choosePaths } from "@/platform/choosePath";
-import { call, commands, isCancelled, nextRequestId, type RemoteEntry } from "@/platform/ipc";
+import { call, commands, isCancelled, nextRequestId, type RemoteEntry, type ResolvedMapping } from "@/platform/ipc";
 import { useProject } from "@/platform/project";
 import { deploymentConnection, deploymentSecretKey, type DeploymentServerValid } from "@/platform/remoteSettings";
 import { copyText } from "@/ui";
@@ -9,7 +9,7 @@ import { editorService, notifications, projectViewSelection } from "@/workbench/
 import { promptInput } from "@/workbench/inputDialogs";
 import { confirm } from "@/workbench/messages";
 import { downloadPaths, downloadRemoteInto, showReport } from "./actions";
-import { joinRemote, localPathForRemote, remoteName, remoteParent } from "./model";
+import { foldersTowardMappings, joinRemote, localPathForRemote, remoteName, remoteParent } from "./model";
 import { withSsh } from "./ssh";
 import { EMPTY_TREE, patchTree, useDeployment } from "./store";
 
@@ -48,6 +48,18 @@ export async function loadFolder(server: DeploymentServerValid, path: string) {
   }
 }
 
+/**
+ * Opens the folders down to the project's mapped folders, as PhpStorm's Remote Host does, the
+ * first time a server's tree shows (nothing expanded yet): the deployment path is where you work.
+ */
+async function revealMappings(server: DeploymentServerValid, root: string, mappings: readonly ResolvedMapping[]) {
+  if (tree(server.id).expanded.size > 0) return;
+  const folders = foldersTowardMappings(root, mappings);
+  if (!folders.length) return;
+  await Promise.all(folders.filter((p) => !tree(server.id).listings[p]).map((p) => loadFolder(server, p)));
+  patchTree(server.id, (t) => ({ expanded: new Set([...t.expanded, ...folders]) }));
+}
+
 /** Resolves the server root and mappings, then lists the root. */
 export async function ensureRoot(server: DeploymentServerValid, force = false) {
   const source = sourceKey(server);
@@ -63,6 +75,7 @@ export async function ensureRoot(server: DeploymentServerValid, force = false) {
     if (tree(server.id).source !== source) return;
     patchTree(server.id, resolved);
     await loadFolder(server, resolved.root);
+    await revealMappings(server, resolved.root, resolved.mappings);
   } catch (e) {
     if (tree(server.id).source !== source) return;
     patchTree(server.id, { error: errorText(e) });

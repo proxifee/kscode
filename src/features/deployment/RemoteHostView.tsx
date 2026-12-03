@@ -4,6 +4,7 @@ import clsx from "clsx";
 import { executeAction } from "@/platform/actions";
 import type { RemoteEntry } from "@/platform/ipc";
 import { useTx } from "@/platform/i18n";
+import { useProject } from "@/platform/project";
 import { useWorkflowSettings } from "@/platform/workflowSettings";
 import {
   Button,
@@ -18,7 +19,7 @@ import {
   showContextMenu,
   type MenuItem,
 } from "@/ui";
-import { remoteParent, resolveServer, serverLabel } from "./model";
+import { mappedLocal, mappingRole, remoteParent, resolveServer, serverLabel } from "./model";
 import { OWNS_FILE_DROP } from "@/workbench/contributions";
 import { useRemoteUploadDrop } from "./useRemoteUploadDrop";
 import {
@@ -61,6 +62,15 @@ export function RemoteHostView() {
     return map;
   }, [tree.listings]);
   const uploadFolder = useRemoteUploadDrop(view, server ?? null, tree.error ? null : tree.root, byPath);
+  const projectRoot = useProject((s) => s.project?.root ?? null);
+  // The deployment path of the project, as PhpStorm shows it: "↔ <local folder>" next to the mapped folder.
+  const mappedDetail = (e: RemoteEntry) => {
+    const local = e.isDir ? mappedLocal(e.path, tree.mappings) : null;
+    if (local === null) return undefined;
+    const rel =
+      projectRoot && local.startsWith(projectRoot) ? local.slice(projectRoot.length).replace(/^\/+/, "") : local;
+    return `↔ ${rel || tx("Project root")}`;
+  };
 
   if (!servers.length || !server)
     return (
@@ -212,14 +222,23 @@ export function RemoteHostView() {
             isExpandable={(e) => e.isDir}
             loadChildren={(e) => loadFolder(server, e.path)}
             getIcon={(e) => (e.isDir ? "folder" : fileIconName(e.name))}
-            getDetail={(e) => tree.folderErrors[e.path]}
+            getDetail={(e) => tree.folderErrors[e.path] ?? mappedDetail(e)}
             expanded={tree.expanded}
             onExpandedChange={(expanded) => patchTree(server.id, { expanded })}
             selected={selected}
             onSelectionChange={(s) => setSelected(s)}
             multiSelect
             speedSearch
-            rowClassName={(entry) => (entry.path === uploadFolder ? styles.dropTarget : undefined)}
+            rowClassName={(entry) => {
+              const role = entry.isDir ? mappingRole(entry.path, tree.mappings) : null;
+              return (
+                clsx(
+                  entry.path === uploadFolder && styles.dropTarget,
+                  role === "mapped" && styles.mappedFolder,
+                  role === "ancestor" && styles.towardMapping,
+                ) || undefined
+              );
+            }}
             onActivate={(e) => !e.isDir && void openRemote(server, e)}
             onContextMenu={(node, selection, e) => showContextMenu(e, menuFor(node, selection))}
             getDragData={(nodes) => ({
