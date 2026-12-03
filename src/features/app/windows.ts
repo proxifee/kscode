@@ -696,6 +696,17 @@ export function windowActions(): Action[] {
         if (typeof c.arg === "string") return openProjectWithPolicy(c.arg);
         const arg = c.arg as { path?: unknown; newWindow?: unknown } | null;
         if (!arg || typeof arg.path !== "string" || typeof arg.newWindow !== "boolean") return;
+        // A plugin's open-project request (`open-project`) may name a Remote Development
+        // location (`ssh://host/path`), as Open Recent lists them; the plugin doesn't wait for it.
+        const remote = parseRemoteLocation(arg.path);
+        if (remote) {
+          try {
+            await openRemoteProject(remote.target, remote.path, undefined, arg.newWindow ? "new" : null);
+          } catch (error) {
+            openFailed(remote.path, error);
+          }
+          return;
+        }
         try {
           const outcome = await openProjectWindow(arg.path, arg.newWindow);
           if (outcome.kind === "current") await openHere(arg.path);

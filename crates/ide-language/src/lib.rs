@@ -138,10 +138,15 @@ pub struct FrameworkFiles {
     pub stop_markers: Vec<String>,
 }
 
+/// Read from `languages/<id>.toml` as `tab-size`/`insert-spaces`, written camelCase for the UI.
+/// The camelCase names are read too: a remote window's server gets plugin languages from the
+/// desktop as JSON, written by this type (`missing field tab-size` otherwise).
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, Type)]
 #[serde(rename_all(serialize = "camelCase", deserialize = "kebab-case"))]
 pub struct IndentConfig {
+    #[serde(alias = "tabSize")]
     pub tab_size: u32,
+    #[serde(alias = "insertSpaces")]
     pub insert_spaces: bool,
 }
 
