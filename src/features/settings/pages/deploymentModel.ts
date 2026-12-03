@@ -117,8 +117,23 @@ export function remoteParent(path: string): string {
   return i <= 0 ? "/" : trimmed.slice(0, i);
 }
 
+/** A remote server root as the mappings read it: `/` stays `/`, other trailing slashes go. */
+export function remoteRootPath(rootPath: string): string {
+  const t = rootPath.trim();
+  return /^\/+$/.test(t) ? "/" : t.replace(/\/+$/, "");
+}
+
+/** The absolute folder of a mapping's deployment path `rel` below the server root `root`. */
+export function joinRemoteRoot(root: string, rel: string): string {
+  const r = rel.trim().replace(/^\/+/, "");
+  if (root === "/") return `/${r}`;
+  return [root, r].filter(Boolean).join("/");
+}
+
 /** `path` relative to the folder `root` ("" for `root` itself), for a chosen mapping folder; null outside it. */
 export function folderWithin(root: string, path: string): string | null {
+  // The file system root (a server root path of `/`) holds every absolute path.
+  if (/^\/+$/.test(root)) return path.startsWith("/") ? path.replace(/^\/+|\/+$/g, "") : null;
   const r = root.replace(/\/+$/, "");
   const p = path.replace(/\/+$/, "");
   if (!r) return null;
