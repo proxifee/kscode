@@ -332,8 +332,10 @@ function selectNativeModel(s: ProjectTreeState): TreeModel {
   const extras = useProjectViewRoots.getState().roots;
   const options = treeOptions(s);
   const contributed = projectViewRoots(extras);
+  // KsCode: a workspace may name its projects (`names`, e.g. from a VS Code config.code-workspace)
+  const memberNames = useProject.getState().project?.workspace?.names;
   const memberRoots = s.members
-    ?.map((path) => ({ path, label: s.memberNames[path] ?? nameOf(path), icon: "" }))
+    ?.map((path) => ({ path, label: s.memberNames[path] ?? memberNames?.[path] ?? nameOf(path), icon: "" }))
     .sort((a, b) => {
       if (s.options.sortBy === "type") {
         const aType = s.projectTypes.get(a.path);

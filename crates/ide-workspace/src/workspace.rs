@@ -3,6 +3,7 @@
 use ide_core::{IdeError, IdeResult};
 use serde::{Deserialize, Serialize};
 use specta::Type;
+use std::collections::BTreeMap;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
@@ -16,6 +17,11 @@ pub struct Workspace {
     #[serde(serialize_with = "serialize_projects")]
     #[specta(type = Vec<String>)]
     pub projects: Vec<PathBuf>,
+    /// KsCode: names the Project view shows for projects instead of their folder names (e.g. the
+    /// folder names of a VS Code `config.code-workspace`). Keyed by project path, as written in
+    /// `projects`; loaded keyed by the projects' normalized paths.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub names: BTreeMap<String, String>,
 }
 
 fn serialize_projects<S: serde::Serializer>(projects: &[PathBuf], serializer: S) -> Result<S::Ok, S::Error> {
@@ -73,6 +79,7 @@ impl Workspace {
                 kept
             }
         };
+        workspace.names = normalized_names(root, &workspace.projects, std::mem::take(&mut workspace.names));
         Ok(Some(workspace))
     }
 
@@ -114,7 +121,13 @@ impl Workspace {
             return Err(IdeError::invalid("The primary project cannot be detached"));
         }
         std::fs::create_dir_all(&root)?;
-        let workspace = Self { version: 1, name, projects };
+        let names = previous
+            .map(|w| w.names)
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|(path, _)| projects.iter().any(|p| &ide_core::ipc_path::to_ipc(p) == path))
+            .collect();
+        let workspace = Self { version: 1, name, projects, names };
         let bytes = serde_json::to_vec_pretty(&workspace).map_err(|e| IdeError::internal(e.to_string()))?;
         let file = root.join(FILE);
         std::fs::create_dir_all(file.parent().expect("workspace metadata directory"))?;
@@ -125,6 +138,23 @@ impl Workspace {
         }
         Ok(workspace)
     }
+}
+
+/// `names` keyed by the normalized paths of `projects` (entries for other folders dropped).
+fn normalized_names(root: &Path, projects: &[PathBuf], names: BTreeMap<String, String>) -> BTreeMap<String, String> {
+    let mut out = BTreeMap::new();
+    for (path, name) in names {
+        let name = name.trim();
+        if name.is_empty() || name.contains(['\n', '\r']) {
+            continue;
+        }
+        if let Ok(normalized) = normalize_projects(root, vec![PathBuf::from(&path)])
+            && let Some(p) = normalized.first().filter(|p| projects.contains(p))
+        {
+            out.insert(ide_core::ipc_path::to_ipc(p), name.to_owned());
+        }
+    }
+    out
 }
 
 fn destination(path: &Path) -> IdeResult<PathBuf> {
@@ -197,6 +227,32 @@ fn normalize_projects(root: &Path, projects: Vec<PathBuf>) -> IdeResult<Vec<Path
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn names_from_a_code_workspace_follow_the_normalized_paths() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = dunce::canonicalize(tmp.path()).unwrap();
+        for dir in ["_1722937397", "typo3"] {
+            std::fs::create_dir(root.join(dir)).unwrap();
+        }
+        std::fs::create_dir(root.join(".openidea")).unwrap();
+        let file = serde_json::json!({
+            "version": 1, "name": "shop.de", "projects": ["_1722937397", "./typo3/"],
+            "names": {"_1722937397": "Shopware 5", "./typo3/": "TYPO3", "gone": "Weg"}
+        });
+        std::fs::write(root.join(FILE), file.to_string()).unwrap();
+        let w = Workspace::load(&root).unwrap().unwrap();
+        assert!(w.is_container(&root));
+        let shop = ide_core::ipc_path::to_ipc(&root.join("_1722937397"));
+        let typo3 = ide_core::ipc_path::to_ipc(&root.join("typo3"));
+        assert_eq!(w.names.get(&shop).map(String::as_str), Some("Shopware 5"));
+        assert_eq!(w.names.get(&typo3).map(String::as_str), Some("TYPO3"));
+        assert_eq!(w.names.len(), 2);
+        // saving the workspace again (Project Structure) keeps the names of the remaining projects
+        let saved = Workspace::save(&root, "shop.de", vec![root.join("_1722937397")], false).unwrap();
+        assert_eq!(saved.names.len(), 1);
+        assert_eq!(Workspace::load(&root).unwrap().unwrap().names.get(&shop).map(String::as_str), Some("Shopware 5"));
+    }
 
     #[test]
     fn update_cannot_turn_a_container_into_an_attachment() {
@@ -314,7 +370,7 @@ mod tests {
         assert!(share.join("member").is_dir(), "control: {} is not reachable over SMB", share.display());
         let write = |dir: &Path, projects: &[&Path]| {
             let projects = projects.iter().map(|p| p.to_path_buf()).collect();
-            let workspace = Workspace { version: 1, name: "W".into(), projects };
+            let workspace = Workspace { version: 1, name: "W".into(), projects, names: BTreeMap::new() };
             std::fs::write(dir.join(FILE), serde_json::to_vec(&workspace).unwrap()).unwrap();
         };
         let root = local.join("root");
