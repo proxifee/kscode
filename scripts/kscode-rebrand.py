@@ -29,7 +29,6 @@ changed: list[str] = []
 # (file, old, new): every occurrence of `old` becomes `new`; done when only `new` is left.
 REPLACE = [
     ("src/workbench/TitleBar.tsx", 'const label = name ?? "OpenIDEA";', f'const label = name ?? "{NAME}";'),
-    ("src/workbench/Workbench.tsx", "icons/source/openidea-mark.svg", "icons/source/kscode-mark.svg"),
     ("src/workbench/Workbench.tsx", "<span>OpenIDEA</span>", f"<span>{NAME}</span>"),
     ("src/workbench/Welcome.tsx", "<T>OpenIDEA</T>", f"<T>{NAME}</T>"),
     ("src/workbench/Welcome.tsx", 'title="Welcome to OpenIDEA"', f'title="Welcome to {NAME}"'),
@@ -54,14 +53,11 @@ REPLACE = [
     ("src/platform/locales/textCatalog.test.ts", '  "OpenIDEA",\n', f'  "OpenIDEA",\n  "{NAME}",\n'),
 ]
 
-SPLASH_LOGO = """<svg class="splash-logo" viewBox="22 24 56 56" aria-hidden="true">
-        <rect x="22" y="26" width="56" height="52" rx="12" fill="#4B3FD1" />
-        <rect x="27" y="26" width="46" height="42" rx="9" fill="#16142B" />
-        <rect x="34.2" y="36" width="3.2" height="16.5" fill="#F4F2FF" />
-        <path d="M37.4 46.2 L44.2 39.4 M38.8 44.6 L45 52.5" stroke="#F4F2FF" stroke-width="3.1" stroke-linecap="square" fill="none" />
-        <path d="M57.8 42.6 H52.2 A2.65 2.65 0 0 0 52.2 47.9 H55.2 A2.65 2.65 0 0 1 55.2 53.2 H49.6" stroke="#F4F2FF" stroke-width="3" stroke-linecap="square" fill="none" />
-        <rect x="61" y="50.7" width="6.6" height="2.5" fill="#FFB020" />
-      </svg>"""
+# The logo image the app shows (splash, welcome, About, clone, project opening, dialogs):
+# upstream's src/assets/openidea-logo.png; ours is rendered from the mark (B2):
+#   rsvg-convert -w 256 -h 256 src-tauri/icons/source/kscode-mark.svg -o src/assets/kscode-logo.png
+LOGO_OLD = "assets/openidea-logo.png"
+LOGO_NEW = "assets/kscode-logo.png"
 
 SPLASH_WORDMARK = f"""<!-- KsCode: the wordmark as text (no outlines of the name in Inter at hand); same box as upstream's. -->
       <svg class="splash-wordmark" viewBox="0 -1984 9994 2478" role="img" aria-label="{NAME}">
@@ -95,15 +91,27 @@ def same_markup(a: str, b: str) -> bool:
     return norm(a) == norm(b)
 
 
+def logo_image() -> None:
+    """Every use of upstream's logo image (wherever upstream adds one) shows ours."""
+    if not (ROOT / "src" / LOGO_NEW).exists():
+        problems.append(f"src/{LOGO_NEW} missing (see LOGO_NEW)")
+    files = [ROOT / "index.html", *sorted((ROOT / "src").rglob("*.ts*"))]
+    found = False
+    for path in files:
+        text = path.read_text()
+        if LOGO_NEW in text:
+            found = True
+        if LOGO_OLD in text:
+            found = True
+            write(path, text.replace(LOGO_OLD, LOGO_NEW), text)
+    if not found:
+        problems.append(f"neither {LOGO_OLD} nor {LOGO_NEW} used anywhere: upstream changed its logo again")
+
+
 def splash() -> None:
     path = ROOT / "index.html"
     text = path.read_text()
     before = text
-    logo = re.search(r'<svg class="splash-logo".*?</svg>', text, re.S)
-    if not logo:
-        problems.append("index.html: splash logo not found")
-    elif not same_markup(logo.group(0), SPLASH_LOGO):
-        text = text[: logo.start()] + SPLASH_LOGO + text[logo.end() :]
     word = re.search(r'(<!--[^>]*?-->\s*)?<svg class="splash-wordmark".*?</svg>', text, re.S)
     if not word:
         problems.append("index.html: splash wordmark not found")
@@ -154,6 +162,7 @@ def text_catalogs() -> None:
 
 
 replace_all()
+logo_image()
 splash()
 keyed_catalogs()
 text_catalogs()
