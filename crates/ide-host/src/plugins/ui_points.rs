@@ -31,7 +31,8 @@
 //! id = "jobs"
 //! title = "Jobs"
 //! icon = "server"
-//! location = "right"               # left, right, bottom, services (nodes of the Services tool window)
+//! location = "right"               # left, right, bottom, services (nodes of the Services tool window),
+//!                                  # welcome (a page of the Welcome screen; KsCode)
 //!
 //! [[contributes.customEditors]]
 //! id = "table"
@@ -100,6 +101,8 @@ use std::path::{Path, PathBuf};
 /// A view whose tree shows in the Services tool window; the plugin's
 /// `detail-provider` renders the selected node's pane.
 pub const SERVICES_LOCATION: &str = "services";
+/// KsCode: a page in the Welcome screen's navigation instead of a tool window.
+const WELCOME_LOCATION: &str = "welcome";
 pub const MENUS: &str = "menus";
 pub const KEYMAPS: &str = "keymaps";
 pub const STATUS_BAR: &str = "statusBar";
@@ -1213,8 +1216,9 @@ pub(super) fn view(pkg: &Package, decl: toml::Value) -> Result<UiDecl, String> {
 
     let files = web_or_code(pkg, d.web.as_deref(), &format!("view {:?}", d.id))?;
     d.frames = frame_origins(pkg, &d.frames, d.web.is_some(), &format!("view {:?}", d.id))?;
-    if !["left", "right", "bottom", SERVICES_LOCATION].contains(&d.location.as_str()) {
-        return Err(format!("view {:?}: `location` is left, right, bottom or services", d.id));
+    // KsCode: `welcome` puts the view in the Welcome screen's navigation (no project needed)
+    if !["left", "right", "bottom", SERVICES_LOCATION, WELCOME_LOCATION].contains(&d.location.as_str()) {
+        return Err(format!("view {:?}: `location` is left, right, bottom, services or welcome", d.id));
     }
     if d.location == SERVICES_LOCATION {
         pkg.manifest.needs_api(&format!("view {:?}: `location = \"services\"`", d.id), 3)?;
@@ -2068,6 +2072,19 @@ mod tests {
         }
     }
     use super::*;
+
+    #[test]
+    fn a_view_may_be_a_welcome_page() {
+        let manifest = ide_extension::Manifest::parse(
+            "id='test'\nname='Test'\nversion='1.0.0'\nengines.openidea='^1.18'\nwasm='dist/plugin.wasm'",
+        )
+        .unwrap();
+        let pkg = Package::new(manifest, std::path::PathBuf::from("/unused"));
+        let decl = toml::from_str("id='projects-start'\ntitle='INOVANET'\nlocation='welcome'").unwrap();
+        assert!(super::view(&pkg, decl).is_ok());
+        let unknown = toml::from_str("id='x'\ntitle='X'\nlocation='top'").unwrap();
+        assert!(super::view(&pkg, unknown).unwrap_err().contains("welcome"));
+    }
 
     #[test]
     fn api4_menu_locations_require_api4_and_declared_commands() {
