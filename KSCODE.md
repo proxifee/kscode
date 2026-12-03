@@ -7,8 +7,10 @@ project.
 ## Branches and versions
 
 - `main` mirrors upstream `l0ng-ai/openidea` (GitHub's "Sync fork" button).
-- `kscode` holds our changes on top of an upstream release tag. Current base: `v0.1.57`.
-- Versions: `<upstream version>-kscode.<n>`, e.g. `0.1.57-kscode.1`. Tags: `v0.1.57-kscode.1`.
+- `kscode` holds our changes on top of upstream `main`, pulled in before every build. Current base:
+  `920e32110` (03.12.2026, `v0.1.57` + 73 commits).
+- Versions: `<upstream version>-kscode.<n>`, e.g. `0.1.57-kscode.1`. Tags: `v0.1.57-kscode.1`. The upstream
+  version is the one in upstream's `tauri.conf.json`; `n` counts our builds on it.
 
 ## What differs from OpenIDEA (stage 0)
 
@@ -49,15 +51,20 @@ git tag v0.1.57-kscode.1 && git push origin v0.1.57-kscode.1
 AppImage, the server archive and `latest.json`, and publishes the release. Installed KsCode updates
 itself from it.
 
-## Updating to a new OpenIDEA release (every few weeks)
+## Updating from OpenIDEA (before every build)
+
+Every build first pulls in all new upstream commits, from `main`, not only release tags:
 
 ```sh
 git fetch upstream --tags
 git switch kscode
-git rebase --onto v0.1.60 v0.1.57     # our commits onto the new base
-# bump: Cargo.toml [workspace.package], package.json, src-tauri/tauri.conf.json, Cargo.lock members
+git branch backup/kscode-before-upstream-$(date +%Y%m%d)
+git rebase upstream/main                          # only our commits move onto the new state
+python3 scripts/kscode-rebrand.py --check         # upstream may add or move product names
+python3 scripts/kscode-version.py 0.1.57-kscode.2 # new upstream version: .1, else n + 1
+# tests (KSCODE-CHANGES.md), commit
 git push --force-with-lease origin kscode
-git tag v0.1.60-kscode.1 && git push origin v0.1.60-kscode.1
+git tag v0.1.57-kscode.2 && git push origin v0.1.57-kscode.2
 ```
 
 ## Installing (all INOVANET PCs are Linux x64)
