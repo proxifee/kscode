@@ -6,7 +6,7 @@
   display: flex;
   flex-direction: column;
 }
-/* KevinIDE: the project's deployment path (mapped folder) and the folders on the way to it. */
+/* KsCode: the project's deployment path (mapped folder) and the folders on the way to it. */
 .mappedFolder {
   background: var(--bg-feedback-success);
   box-shadow: inset 3px 0 0 var(--border-feedback-success);
