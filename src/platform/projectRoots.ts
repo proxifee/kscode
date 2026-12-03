@@ -193,7 +193,7 @@ export function useProjectModules(): ProjectModule[] {
   return useMemo(
     () =>
       project?.workspace
-        ? project.workspace.projects.map((path) => ({ path, name: basename(path) }))
+        ? project.workspace.projects.map((path) => ({ path, name: project.workspace?.names?.[path] ?? basename(path) }))
         : projectModules(detected, project?.name ?? ""),
     [detected, project],
   );
