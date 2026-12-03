@@ -1,8 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "KevinIDE",
+  "productName": "KsCode",
   "version": "0.1.59",
-  "identifier": "de.inovanet.kevinide",
+  "identifier": "de.inovanet.kscode",
   "build": {
     "beforeDevCommand": "pnpm dev",
     "devUrl": "http://localhost:1420",
@@ -14,7 +14,7 @@
       {
         "label": "main",
         "create": false,
-        "title": "KevinIDE",
+        "title": "KsCode",
         "width": 1440,
         "height": 900,
         "minWidth": 400,
@@ -35,20 +35,20 @@
     "createUpdaterArtifacts": true,
     "icon": ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.icns", "icons/icon.ico"],
     "category": "DeveloperTool",
-    "copyright": "Copyright © 2026 OpenIDEA contributors; KevinIDE changes © 2026 INOVANET",
+    "copyright": "Copyright © 2026 OpenIDEA contributors; KsCode changes © 2026 INOVANET",
     "license": "Apache-2.0",
-    "shortDescription": "KevinIDE – INOVANET build of OpenIDEA",
-    "longDescription": "KevinIDE is INOVANET's build of OpenIDEA (https://github.com/l0ng-ai/openidea), an open-source IDE inspired by IntelliJ IDEA. Not affiliated with JetBrains or the OpenIDEA project.",
+    "shortDescription": "KsCode – INOVANET build of OpenIDEA",
+    "longDescription": "KsCode is INOVANET's build of OpenIDEA (https://github.com/l0ng-ai/openidea), an open-source IDE inspired by IntelliJ IDEA. Not affiliated with JetBrains or the OpenIDEA project.",
     "macOS": {
       "entitlements": "./Entitlements.plist",
       "minimumSystemVersion": "11.0"
     }
   },
-  "mainBinaryName": "kevinide",
+  "mainBinaryName": "kscode",
   "plugins": {
     "updater": {
       "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEU4NEEyMzI3QUYxNUUzRjAKUldUdzR4V3ZKeU5LNkloWnYreHZJVmNtRjhmeFRBSlJJQVNDaEQ1WFRVK3pYZ2JUM3J6NXJDRWYK",
-      "endpoints": ["https://github.com/proxifee/kevinide/releases/latest/download/latest.json"]
+      "endpoints": ["https://github.com/proxifee/kscode/releases/latest/download/latest.json"]
     }
   }
 }

@@ -112,7 +112,7 @@ function Landing() {
   return (
     <div className={styles.landing}>
       <div className={styles.landingTitle}>
-        <T>Welcome to KevinIDE</T>
+        <T>Welcome to KsCode</T>
       </div>
       <p className={styles.landingText}>
         {canCreate && canClone
