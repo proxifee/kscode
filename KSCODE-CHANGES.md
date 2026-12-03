@@ -4,19 +4,24 @@ Diese Liste ist die Checkliste für jedes Update auf eine neue OpenIDEA-Version.
 steht hier mit Datei, Inhalt und dem Weg, sie nachzuziehen. **Wer etwas am Fork ändert, trägt es
 hier ein.**
 
-Stand: Basis OpenIDEA `v0.1.57`, KsCode `0.1.57-kscode.1`. (Bis 03.12.2026 hieß der Fork „KevinIDE“: Repo `proxifee/kevinide`, Tag `v0.1.57-kevinide.1`.)
+Stand: Basis OpenIDEA `main` @ `920e32110` (03.12.2026, `v0.1.57` + 73 Commits), KsCode `0.1.57-kscode.1`. (Bis 03.12.2026 hieß der Fork „KevinIDE“: Repo `proxifee/kevinide`, Tag `v0.1.57-kevinide.1`.)
 
 ## So wird aktualisiert (Kurzfassung)
+
+**Vor jedem Build** werden alle neuen Commits des Originals nachgezogen (`upstream/main`, nicht
+nur Release-Tags):
 
 ```sh
 git fetch upstream --tags
 git switch kscode
-git rebase --onto v0.1.60 v0.1.57         # unsere Commits auf die neue Basis
+git branch backup/kscode-vor-upstream-$(date +%Y%m%d)   # Rückweg, falls etwas schiefgeht
+git rebase upstream/main                  # nur unsere Commits wandern auf den neuen Stand
 # Konflikte: Abschnitt A–C unten je Datei prüfen; bei Konflikten in den Dateien von
 # Abschnitt B die Fassung des Originals nehmen ("theirs") und danach das Skript laufen lassen:
 python3 scripts/kscode-rebrand.py      # Name/Logo erneut setzen, meldet verschobene Stellen
 python3 scripts/kscode-rebrand.py --check
-python3 scripts/kscode-version.py 0.1.60-kscode.1   # Version (A1)
+python3 scripts/kscode-version.py 0.1.60-kscode.1   # Version (A1): neue Upstream-Version → .1,
+                                                   # sonst gleiche Upstream-Version, n + 1
 # Tests (unten), Commit, Tag
 ```
 
@@ -52,7 +57,7 @@ beim Original verschwunden ist.
 | B2  | `src-tauri/icons/source/kscode.svg`, `kscode-mark.svg` (neu)                                                                                                                                     | Icon-Quellen (indigo `#4B3FD1`, dunkel `#16142B`, bernstein `#FFB020`, „ks_“)                                                                                                                                      |
 | B3  | `src/workbench/Workbench.tsx`                                                                                                                                                                    | Ladebild: `kscode-mark.svg`, Name                                                                                                                                                                                  |
 | B4  | `src/workbench/TitleBar.tsx`, `src/workbench/Welcome.tsx`, `src/features/welcome/WelcomeView.tsx`, `src/features/welcome/ProjectsPage.tsx`, `src/features/app/AboutDialog.tsx`                   | sichtbarer Name                                                                                                                                                                                                    |
-| B5  | `index.html`                                                                                                                                                                                     | Seitentitel, Startbild: Logo und Schriftzug                                                                                                                                                                        |
+| B5  | `index.html`                                                                                                                                                                                     | Seitentitel, Startbild: Logo und Schriftzug (das Skript vergleicht ohne Zeilenumbrüche, weil Prettier beim Commit umbricht)                                                                                        |
 | B6  | `src/platform/locales/*.json` (alle Sprachen)                                                                                                                                                    | Name in Fenstertitel, Menüs, Über-Dialog, Update-Meldungen; Copyright-Zeile um „KsCode © 2026 INOVANET“ ergänzt                                                                                                    |
 | B7  | `src/platform/locales/text/*.json`                                                                                                                                                               | Eintrag „Welcome to KsCode“ statt „Welcome to OpenIDEA“                                                                                                                                                            |
 | B8  | Tests: `src/workbench/TitleBar.test.tsx`, `lightEdit.test.tsx`, `src/features/welcome/welcome.test.tsx`, `src/features/app/__tests__/shell.test.tsx`, `src/platform/locales/textCatalog.test.ts` | erwarten „KsCode“; „KsCode“ als nicht zu übersetzender Produktname                                                                                                                                                 |
