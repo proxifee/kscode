@@ -1,29 +1,29 @@
-name: KevinIDE release
+name: KsCode release
 
-# Builds KevinIDE for Linux x64 (.deb + AppImage) and the remote development server for
-# linux-x86_64 from a tag `v<openidea version>-kevinide.<n>` into a GitHub release, with the
+# Builds KsCode for Linux x64 (.deb + AppImage) and the remote development server for
+# linux-x86_64 from a tag `v<openidea version>-kscode.<n>` into a GitHub release, with the
 # updater manifest (latest.json). The fork's own, smaller release.yml: only the platforms
 # INOVANET uses. Kept in its own file so upstream updates don't conflict with it.
 #
 # Secrets (repository settings › Secrets and variables › Actions):
-#   TAURI_SIGNING_PRIVATE_KEY           content of ~/.config/kevinide/updater.key
-#   TAURI_SIGNING_PRIVATE_KEY_PASSWORD  content of ~/.config/kevinide/updater.key.password
+#   TAURI_SIGNING_PRIVATE_KEY           content of ~/.config/kscode/updater.key
+#   TAURI_SIGNING_PRIVATE_KEY_PASSWORD  content of ~/.config/kscode/updater.key.password
 # Without them the build is unsigned: it installs, but the app can't update itself and remote
 # projects can't verify the server.
 on:
   push:
-    tags: ["v*-kevinide.*"]
+    tags: ["v*-kscode.*"]
   workflow_dispatch:
     inputs:
       tag:
-        description: "Tag to build (e.g. v0.1.57-kevinide.1); must already exist"
+        description: "Tag to build (e.g. v0.1.57-kscode.1); must already exist"
         required: true
 
 permissions:
   contents: read
 
 concurrency:
-  group: kevinide-release-${{ github.event.inputs.tag || github.ref_name }}
+  group: kscode-release-${{ github.event.inputs.tag || github.ref_name }}
 
 env:
   CARGO_TERM_COLOR: always
@@ -47,10 +47,10 @@ jobs:
           # The id comes from the API directly: a fresh draft can take a moment to show in listings.
           id="$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq ".[] | select(.tag_name == \"$TAG\") | .id" | head -1)"
           if [ -z "$id" ]; then
-            base="${TAG%%-kevinide*}"
+            base="${TAG%%-kscode*}"
             id="$(gh api -X POST "repos/$GITHUB_REPOSITORY/releases" \
-              -f tag_name="$TAG" -f name="KevinIDE ${TAG#v}" -F draft=true \
-              -f body="KevinIDE ${TAG#v}: INOVANET build of OpenIDEA ${base} (https://github.com/l0ng-ai/openidea/releases/tag/${base}). Linux x64: .deb or AppImage. Remote projects download their server from this release." \
+              -f tag_name="$TAG" -f name="KsCode ${TAG#v}" -F draft=true \
+              -f body="KsCode ${TAG#v}: INOVANET build of OpenIDEA ${base} (https://github.com/l0ng-ai/openidea/releases/tag/${base}). Linux x64: .deb or AppImage. Remote projects download their server from this release." \
               --jq .id)"
           fi
           test -n "$id"
@@ -109,7 +109,7 @@ jobs:
           args: --target x86_64-unknown-linux-gnu
           uploadUpdaterJson: false
 
-  # The remote development server. KevinIDE downloads it from this release
+  # The remote development server. KsCode downloads it from this release
   # (crates/ide-tools/src/server.rs) and installs it on the host over SSH; static (musl).
   server:
     name: Server (linux-x86_64)
