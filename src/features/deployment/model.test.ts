@@ -15,6 +15,7 @@ import {
   remoteParent,
   resolveRemoteHostTarget,
   resolveServer,
+  serverForPath,
   sshRemedy,
   sshTargetId,
   summarizeReport,
@@ -282,5 +283,28 @@ describe("remote paths", () => {
     expect(targetConnection(sshTarget)).toEqual({ kind: "sftp", ssh: "box" });
     expect(targetSecretKey(sshTarget)).toBe("box");
     expect(targetSshConfig(sshTarget)).toBe("box");
+  });
+});
+
+// KsCode C15: the Remote Host window follows the file to the server of its folder.
+describe("serverForPath", () => {
+  const map = (local: string) => [{ local, deployment: "/", web: "" }];
+  const shop = { ...DEFAULT_DEPLOYMENT_SERVER, id: "shop", name: "Shop", mappings: map("_1001") };
+  const typo3 = { ...DEFAULT_DEPLOYMENT_SERVER, id: "typo3", name: "TYPO3", mappings: map("./_1002/") };
+  const whole = { ...DEFAULT_DEPLOYMENT_SERVER, id: "whole", name: "Alles", mappings: map("") };
+  const settings = { ...DEFAULT_DEPLOYMENT, servers: [whole, shop, typo3], defaultServer: "group" };
+
+  it("picks the server of the folder the file is in, the most specific mapping first", () => {
+    expect(serverForPath(settings, ROOT, `${ROOT}/_1001/css/a.scss`)?.id).toBe("shop");
+    expect(serverForPath(settings, ROOT, `${ROOT}/_1002/setup.typoscript`)?.id).toBe("typo3");
+    expect(serverForPath(settings, `${ROOT}/`, `${ROOT}/_1002`)?.id).toBe("typo3");
+    expect(serverForPath(settings, ROOT, `${ROOT}/README.md`)?.id).toBe("whole");
+  });
+
+  it("finds none outside every mapping", () => {
+    const folders = { ...settings, servers: [shop, typo3] };
+    expect(serverForPath(folders, ROOT, `${ROOT}/README.md`)).toBeNull();
+    expect(serverForPath(folders, ROOT, `${ROOT}/_10011/x`)).toBeNull();
+    expect(serverForPath(folders, ROOT, "/elsewhere/_1001/x")).toBeNull();
   });
 });
