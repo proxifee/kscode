@@ -206,7 +206,10 @@ impl Host {
         let settings = SettingsStore::load(&self.config_dir, Some(&root));
         // Builds may have changed while no watcher was looking.
         ide_build::gradle::forget_build_dirs(&root);
-        let detected_roots = Arc::new(RwLock::new(ide_workspace::roots::detect(&root)));
+        // KsCode C16: a bounded search while the window waits, the rest in the background below
+        let (initial_roots, roots_complete) =
+            ide_workspace::roots::detect_within(&root, Some(Instant::now() + OPEN_ROOTS_TIME));
+        let detected_roots = Arc::new(RwLock::new(initial_roots));
         let member_excludes: MemberExcludes = Arc::new(RwLock::new(member_excludes(&settings, &root)));
         let initial_member_trust: BTreeMap<PathBuf, bool> = ide_workspace::workspace::Workspace::load(&root)
             .ok()
@@ -874,6 +877,38 @@ impl Host {
             })
             .collect();
         mark("watcher");
+        if !roots_complete {
+            let (root, settings, sink, index) = (root.clone(), settings.clone(), sink.clone(), index.clone());
+            let (detected_roots, member_excludes, build_cache) =
+                (detected_roots.clone(), member_excludes.clone(), build_cache.clone());
+            let (trusted, watcher) = (trusted.clone(), Arc::downgrade(&watcher));
+            let spawned = std::thread::Builder::new().name("openidea-roots".into()).spawn(move || {
+                let fresh = ide_workspace::roots::detect(&root);
+                if *detected_roots.read() == fresh {
+                    return;
+                }
+                let effective = settings.effective();
+                let members = member_excludes.read();
+                let fresh_excludes = exclude_globs(&root, &effective, &fresh, &members);
+                index.set_scope(
+                    index_roots(
+                        &root,
+                        content_roots(&effective, &root, &build_cache, trusted.load(Ordering::Acquire)),
+                        &effective,
+                        &members,
+                    ),
+                    fresh_excludes.clone(),
+                );
+                if let Some(watcher) = watcher.upgrade() {
+                    watcher.set_excludes(&fresh_excludes);
+                }
+                *detected_roots.write() = fresh;
+                sink.emit(IdeEvent::ProjectRootsChanged { root: root.clone().into() });
+            });
+            if let Err(e) = spawned {
+                tracing::warn!("root detection in the background: {e}");
+            }
+        }
         {
             let (root, repos, settings, sink) = (root.clone(), repos.clone(), settings.clone(), sink.clone());
             let (build_cache, git_metadata) = (build_cache.clone(), git_metadata.clone());
@@ -2863,6 +2898,10 @@ const AGENT_WORKTREE_DIRS: &[&str] = &[".worktrees", ".claude/worktrees"];
 fn agent_worktree_globs() -> impl Iterator<Item = String> {
     AGENT_WORKTREE_DIRS.iter().map(|dir| format!("/{dir}"))
 }
+
+/// KsCode C16: how long opening a project searches for source roots before it goes on and
+/// finishes the search in the background.
+const OPEN_ROOTS_TIME: Duration = Duration::from_secs(2);
 
 /// `IdeEvent::SettingsChanged` key when `.openidea/settings.toml` changed on disk (KsCode C13):
 /// the window loads its settings again.
