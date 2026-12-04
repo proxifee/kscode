@@ -32,6 +32,9 @@ const POLL_INTERVAL: Duration = Duration::from_secs(2);
 /// Directories watched synchronously in [`Watcher::start`] before handing the
 /// remainder of a large tree to the watcher thread.
 const SYNC_WATCH_BUDGET: usize = 256;
+/// KsCode C14: and at most this long. Each directory is a `read_dir`; on a busy network share
+/// (CIFS) that took ~0.3 s, and 256 of them held the project's opening for over a minute.
+const SYNC_WATCH_TIME: Duration = Duration::from_millis(1500);
 
 /// How directories are registered with the OS.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -721,7 +724,13 @@ impl DirState {
     /// Watches up to `budget` directories synchronously and returns any
     /// remaining `(dir, parent_verified)` entries for background registration.
     fn watch_tree_bounded(&self, dir: &Path, budget: usize) -> Vec<(PathBuf, bool)> {
-        self.watch_stack(vec![(dir.to_path_buf(), false)], false, &mut FsBatch::default(), Some(budget))
+        self.watch_tree_until(dir, budget, Instant::now() + SYNC_WATCH_TIME)
+    }
+
+    /// Watches from `dir` until `budget` directories are watched or `deadline` passed (the
+    /// first one always), and returns the rest for the watcher thread.
+    fn watch_tree_until(&self, dir: &Path, budget: usize, deadline: Instant) -> Vec<(PathBuf, bool)> {
+        self.watch_stack(vec![(dir.to_path_buf(), false)], false, &mut FsBatch::default(), Some((budget, deadline)))
     }
 
     fn watch_stack(
@@ -729,7 +738,7 @@ impl DirState {
         mut stack: Vec<(PathBuf, bool)>,
         report: bool,
         found: &mut FsBatch,
-        budget: Option<usize>,
+        budget: Option<(usize, Instant)>,
     ) -> Vec<(PathBuf, bool)> {
         let mut watched_now = 0;
         while let Some((dir, parent_ok)) = stack.pop() {
@@ -753,7 +762,7 @@ impl DirState {
                     stack.push((path, true));
                 }
             }
-            if budget.is_some_and(|max| watched_now >= max) {
+            if budget.is_some_and(|(max, deadline)| watched_now >= max || Instant::now() >= deadline) {
                 break;
             }
         }
@@ -2048,6 +2057,23 @@ mod tests {
             stop: AtomicBool::new(false),
             exhausted: Mutex::new(None),
         }
+    }
+
+    /// KsCode C14: on a slow share the synchronous part stops at its deadline (after the first
+    /// directory); the watcher thread takes the rest.
+    #[test]
+    fn startup_watching_stops_at_its_deadline() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = dunce::canonicalize(tmp.path()).unwrap();
+        for dir in ["a/deep", "b", "c"] {
+            std::fs::create_dir_all(root.join(dir)).unwrap();
+        }
+        let state = quiet_directory_state(&root, false);
+        let deferred = state.watch_tree_until(&root, SYNC_WATCH_BUDGET, Instant::now());
+        assert_eq!(*state.watched.lock(), HashSet::from([root.clone()]), "only the root before the deadline");
+        assert_eq!(deferred.len(), 3, "{deferred:?}");
+        state.watch_stack(deferred, false, &mut FsBatch::default(), None);
+        assert_eq!(state.watched.lock().len(), 5);
     }
 
     #[test]
