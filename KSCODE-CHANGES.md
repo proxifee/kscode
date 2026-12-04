@@ -4,7 +4,7 @@ Diese Liste ist die Checkliste für jedes Update auf eine neue OpenIDEA-Version.
 steht hier mit Datei, Inhalt und dem Weg, sie nachzuziehen. **Wer etwas am Fork ändert, trägt es
 hier ein.**
 
-Stand: Basis OpenIDEA `main` @ `8a92a7b10` (04.12.2026, `v0.1.57` + 193 Commits), KsCode `0.1.57-kscode.5`. (Bis 03.12.2026 hieß der Fork „KevinIDE“: Repo `proxifee/kevinide`, Tag `v0.1.57-kevinide.1`.)
+Stand: Basis OpenIDEA `main` @ `b46c467fc` (04.12.2026, `v0.1.57` + 213 Commits), KsCode `0.1.57-kscode.6`. (Bis 03.12.2026 hieß der Fork „KevinIDE“: Repo `proxifee/kevinide`, Tag `v0.1.57-kevinide.1`.)
 
 ## So wird aktualisiert (Kurzfassung)
 
