@@ -179,6 +179,33 @@ export function resolveRemoteHostTarget(
   return (def ? all.find((t) => t.kind === "deployment" && t.id === def.id) : null) ?? all[0] ?? null;
 }
 
+/**
+ * KsCode C15: the server whose mapping holds `path` (absolute, below project `root`), the most
+ * specific mapping first: a project with a Shopware and a TYPO3 folder, each with its own server,
+ * gets the server of the folder the file is in. Null when no mapping holds it.
+ */
+export function serverForPath(
+  settings: DeploymentSettingsValid,
+  root: string,
+  path: string,
+): DeploymentServerValid | null {
+  const base = root.replace(/\/+$/, "");
+  let best: { server: DeploymentServerValid; length: number } | null = null;
+  for (const server of settings.servers) {
+    for (const mapping of server.mappings) {
+      const local = mapping.local
+        .trim()
+        .replace(/^\.\/+/, "")
+        .replace(/\/+$/, "");
+      const dir = local.startsWith("/") ? local : local ? `${base}/${local}` : base;
+      if ((path === dir || path.startsWith(`${dir}/`)) && (!best || dir.length > best.length)) {
+        best = { server, length: dir.length };
+      }
+    }
+  }
+  return best?.server ?? null;
+}
+
 /** The default target when it is a server group: its name and servers, in upload order. */
 export function defaultGroup(
   settings: DeploymentSettingsValid,
