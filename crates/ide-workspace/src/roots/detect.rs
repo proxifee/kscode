@@ -176,6 +176,14 @@ pub fn affects_roots(rel: &Path) -> bool {
 
 /// Detects roots below `root`; paths in the result are unique and sorted.
 pub fn detect(root: &Path) -> Vec<SourceFolder> {
+    detect_within(root, None).0
+}
+
+/// KsCode C16: [`detect`], stopped once `deadline` passed; `true` when it got through. The search
+/// goes breadth first, so what it found is the top of the tree. Opening a project on a busy
+/// network share (CIFS) spent two minutes here, one `read_dir` per folder.
+pub fn detect_within(root: &Path, deadline: Option<std::time::Instant>) -> (Vec<SourceFolder>, bool) {
+    let mut complete = true;
     let mut out: Vec<SourceFolder> = Vec::new();
     let canon_root = dunce::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());
     // Linked worktrees of the repository holding `root` that are placed below `root`
@@ -188,6 +196,10 @@ pub fn detect(root: &Path) -> Vec<SourceFolder> {
     let mut queue: VecDeque<(String, usize)> = VecDeque::from([(String::new(), 0)]);
     let mut visited = 0;
     while let Some((rel, depth)) = queue.pop_front() {
+        if deadline.is_some_and(|d| visited > 0 && std::time::Instant::now() >= d) {
+            complete = false;
+            break;
+        }
         visited += 1;
         if visited > MAX_DIRS {
             tracing::debug!("root detection stopped after {MAX_DIRS} directories");
@@ -277,7 +289,7 @@ pub fn detect(root: &Path) -> Vec<SourceFolder> {
         }
     }
     out.sort_by(|a, b| a.path.cmp(&b.path));
-    out
+    (out, complete)
 }
 
 fn join(rel: &str, name: &str) -> String {
@@ -465,6 +477,24 @@ mod tests {
 
     fn summary(roots: &[SourceFolder]) -> Vec<String> {
         roots.iter().map(|r| format!("{}={:?}@{}", r.path, r.kind, r.detected_from.as_deref().unwrap_or(""))).collect()
+    }
+
+    /// KsCode C16: past its deadline the search stops after the root folder and says so;
+    /// without one it finds everything, like `detect`.
+    #[test]
+    fn detection_within_a_deadline_stops_and_says_so() {
+        let dir = tree(&["shop/Cargo.toml", "shop/src/main.rs", "typo3/Cargo.toml", "typo3/src/lib.rs"]);
+        let (partial, complete) = detect_within(dir.path(), Some(std::time::Instant::now()));
+        assert!(!complete);
+        assert!(
+            partial.iter().all(|r| !r.path.starts_with("shop") && !r.path.starts_with("typo3")),
+            "{:?}",
+            summary(&partial)
+        );
+        let (all, complete) = detect_within(dir.path(), None);
+        assert!(complete);
+        assert_eq!(summary(&all), summary(&detect(dir.path())));
+        assert!(all.iter().any(|r| r.path.starts_with("shop")), "{:?}", summary(&all));
     }
 
     #[test]
