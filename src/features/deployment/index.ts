@@ -4,6 +4,8 @@
  * Remote Host tool window. Transfers, automatic upload and remote deletes run
  * in Rust (`ide-remote`).
  */
+import { useEditorRegistry } from "@/editor/api";
+import { useProjectTree } from "@/features/project-tree/store";
 import { useContextKeys } from "@/platform/context";
 import { call, commands } from "@/platform/ipc";
 import { useProject } from "@/platform/project";
@@ -13,7 +15,7 @@ import { registerMenuGroup, registerOverlay, registerToolWindow } from "@/workbe
 import { executeAction } from "@/platform/actions";
 import { autoUploadOn, registerDeploymentActions } from "./actions";
 import { DeploymentDialogs } from "./Dialogs";
-import { transferMenuEntries } from "./model";
+import { serverForPath, transferMenuEntries } from "./model";
 import { REMOTE_HOST_WINDOW, useDeployment } from "./store";
 import { installDeploymentEditorHost } from "./windowBridge";
 
@@ -57,6 +59,19 @@ function deploymentMenu(paths: string[], dirs?: boolean[]): MenuItem[] {
   ];
 }
 
+/**
+ * KsCode C15: the Remote Host window shows the server of the folder the file is in (a project
+ * with a Shopware and a TYPO3 folder, each with its own server from `.vscode/sftp.json`).
+ * Files no server maps leave the choice as it is; picking a server by hand still works.
+ */
+export function followActiveFile(path: string) {
+  const root = useProject.getState().project?.root;
+  if (!root) return;
+  const server = serverForPath(workflowSettings().deployment, root, path);
+  if (server && useDeployment.getState().remoteServer !== server.id)
+    useDeployment.setState({ remoteServer: server.id });
+}
+
 export function activate(): () => void {
   // Actions run from Find Action target what had focus before: the project view or the editor.
   const unsubFocus = useContextKeys.subscribe((ctx, prev) => {
@@ -68,9 +83,19 @@ export function activate(): () => void {
   const unsubProject = useProject.subscribe((s, prev) => {
     if (s.project?.root !== prev.project?.root) useDeployment.setState({ trees: {}, remoteServer: null, sync: null });
   });
+  const unsubEditor = useEditorRegistry.subscribe((s, prev) => {
+    const path = s.active?.ctx.path;
+    if (path && path !== prev.active?.ctx.path) followActiveFile(path);
+  });
+  // ...and the node selected in the project view (key = its path; other nodes match no mapping)
+  const unsubTree = useProjectTree.subscribe((s, prev) => {
+    if (s.lead && s.lead !== prev.lead) followActiveFile(s.lead);
+  });
   const disposers = [
     unsubFocus,
     unsubProject,
+    unsubEditor,
+    unsubTree,
     registerDeploymentActions(),
     installDeploymentEditorHost(),
     registerToolWindow({
