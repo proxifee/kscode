@@ -2,7 +2,7 @@
 import { confirmProjectTrust } from "./projectTrust";
 import { create } from "zustand";
 import { setContext } from "./context";
-import { call, commands, type ProjectInfo, type Settings } from "./ipc";
+import { call, commands, onIdeEvent, type ProjectInfo, type Settings } from "./ipc";
 import { isVirtualUri, virtualContainer, virtualName, virtualParent } from "./virtualDocs";
 
 interface ProjectState {
@@ -98,6 +98,21 @@ export async function closeProject() {
 
 export async function loadSettings() {
   useProject.setState({ settings: await commands.settingsGet() });
+}
+
+/** `settingsChanged` key the backend sends when `.openidea/settings.toml` changed on disk. */
+export const PROJECT_SETTINGS_FILE_CHANGED = "project.settingsFile";
+
+/**
+ * KsCode C13: a plugin, an editor or a pull changed the project's settings file; the backend
+ * read it again, the window takes the new values (Deployment servers imported from sftp.json).
+ */
+export function installProjectSettingsFileReload(): () => void {
+  return onIdeEvent("settingsChanged", (e) => {
+    if (e.key === PROJECT_SETTINGS_FILE_CHANGED && useProject.getState().project) {
+      loadSettings().catch((error) => console.warn("cannot reload project settings", error));
+    }
+  });
 }
 
 /** Joins and normalises POSIX-style paths returned by the backend. */
