@@ -694,6 +694,15 @@ impl Host {
                     }
                     // Atomic saves by external tools surface as `created`.
                     documents.on_disk_changed(&[&changed[..], &ignored].concat());
+                    // KsCode C13: the project's settings file changed outside the Settings dialog
+                    // (a plugin importing `.vscode/sftp.json`, an editor, a pull): read it again,
+                    // or Deployment and the rest keep the values from when the project opened.
+                    if project_settings_file_changed(&root, changed.iter().chain(&batch.removed)) {
+                        let effective = settings.reload();
+                        documents
+                            .set_file_defaults(ide_workspace::FileDefaults::from_settings(&effective, Some(&root)));
+                        sink.emit(IdeEvent::SettingsChanged { key: PROJECT_SETTINGS_FILE_CHANGED.into() });
+                    }
                     if let Some(plugins) = crate::plugins::editor_plugin_host() {
                         plugins.invalidate_endpoints(&root, &[changed.clone(), batch.removed.clone()].concat());
                         plugins.post_files_changed(&window, &root, &files_events_active, batch);
@@ -3103,6 +3112,16 @@ fn watched_files_changed(lsp: &ide_lsp::LspManager, batch: &ide_vfs::FsBatch) {
         &[&batch.removed[..], &generated.removed].concat(),
         &batch.excluded_dirs,
     );
+}
+
+/// `IdeEvent::SettingsChanged` key when `.openidea/settings.toml` changed on disk (KsCode C13):
+/// the window loads its settings again.
+pub const PROJECT_SETTINGS_FILE_CHANGED: &str = "project.settingsFile";
+
+/// Whether one of `paths` is `root`'s own `.openidea/settings.toml`.
+fn project_settings_file_changed<'a>(root: &Path, mut paths: impl Iterator<Item = &'a PathBuf>) -> bool {
+    let file = root.join(".openidea").join("settings.toml");
+    paths.any(|p| *p == file)
 }
 
 fn exclude_globs(

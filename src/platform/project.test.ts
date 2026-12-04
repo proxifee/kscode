@@ -1,14 +1,21 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { getContext } from "./context";
 import { executeAction, isActionKeyEnabled, registerAction } from "./actions";
-import { commands } from "./ipc";
-import { dirname, openProject, relativeDir, useProject } from "./project";
+import { commands, emitLocalIdeEvent } from "./ipc";
+import {
+  PROJECT_SETTINGS_FILE_CHANGED,
+  dirname,
+  installProjectSettingsFileReload,
+  openProject,
+  relativeDir,
+  useProject,
+} from "./project";
 import { confirmProjectTrust } from "./projectTrust";
 
 vi.mock("./projectTrust", () => ({ confirmProjectTrust: vi.fn(async () => {}) }));
 vi.mock("./ipc", async (original) => ({
   ...(await original<typeof import("./ipc")>()),
-  commands: { openProject: vi.fn(), projectCurrent: vi.fn() },
+  commands: { openProject: vi.fn(), projectCurrent: vi.fn(), settingsGet: vi.fn() },
 }));
 
 type BackendProject = NonNullable<Awaited<ReturnType<typeof commands.projectCurrent>>>;
@@ -91,4 +98,19 @@ describe("dirname", () => {
     expect(dirname("C:/p/src/util.ts")).toBe("C:/p/src");
     expect(dirname("\\\\server\\share\\util.ts")).toBe("\\\\server\\share");
   });
+});
+
+// KsCode C13: the backend read `.openidea/settings.toml` again after a plugin wrote it.
+it("loads the settings again when the project's settings file changed on disk", async () => {
+  const fresh = { deployment: { servers: [{ id: "sftpjson-1" }] } };
+  vi.mocked(commands.settingsGet).mockResolvedValue(fresh as never);
+  const off = installProjectSettingsFileReload();
+  try {
+    emitLocalIdeEvent({ type: "settingsChanged", key: "editor.fontSize" });
+    expect(commands.settingsGet).not.toHaveBeenCalled();
+    emitLocalIdeEvent({ type: "settingsChanged", key: PROJECT_SETTINGS_FILE_CHANGED });
+    await vi.waitFor(() => expect(useProject.getState().settings).toBe(fresh));
+  } finally {
+    off();
+  }
 });

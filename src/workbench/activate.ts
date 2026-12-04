@@ -5,7 +5,7 @@
 import { openPolicy } from "./projectWindow";
 import { setContext } from "@/platform/context";
 import { isRemoteWindow, projectLocation, useRemote } from "@/platform/remote";
-import { useProject } from "@/platform/project";
+import { installProjectSettingsFileReload, useProject } from "@/platform/project";
 import {
   provideNotificationService,
   provideToolWindowService,
@@ -82,6 +82,7 @@ export function activateWorkbench(): () => void {
     installFocusScopeTracking(),
     installTaskEvents(),
     installNotifyEvents(),
+    installProjectSettingsFileReload(),
     installBrowserGuards(),
     installWebSessionGuard(),
     installFileDrop(),
