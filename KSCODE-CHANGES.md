@@ -4,7 +4,7 @@ Diese Liste ist die Checkliste für jedes Update auf eine neue OpenIDEA-Version.
 steht hier mit Datei, Inhalt und dem Weg, sie nachzuziehen. **Wer etwas am Fork ändert, trägt es
 hier ein.**
 
-Stand: Basis OpenIDEA `main` @ `b46c467fc` (04.12.2026, `v0.1.57` + 213 Commits), KsCode `0.1.57-kscode.6`. (Bis 03.12.2026 hieß der Fork „KevinIDE“: Repo `proxifee/kevinide`, Tag `v0.1.57-kevinide.1`.)
+Stand: Basis OpenIDEA `main` @ `b46c467fc` (04.12.2026, `v0.1.57` + 213 Commits), KsCode `0.1.57-kscode.7`. (Bis 03.12.2026 hieß der Fork „KevinIDE“: Repo `proxifee/kevinide`, Tag `v0.1.57-kevinide.1`.)
 
 ## So wird aktualisiert (Kurzfassung)
 
@@ -84,6 +84,7 @@ Bewusst weiter „OpenIDEA“: Hinweistexte, Fehlermeldungen, Speicheranzeige �
 | C13 | `crates/ide-host/src/project.rs` (Dateiwächter: `project_settings_file_changed`, `PROJECT_SETTINGS_FILE_CHANGED`), `src/platform/project.ts` (`installProjectSettingsFileReload`), `src/workbench/activate.ts`; Tests `crates/ide-host/tests/project_settings_file.rs`, `src/platform/project.test.ts` | Ändert sich `.openidea/settings.toml` außerhalb des Einstellungsdialogs (Plugin übernimmt `.vscode/sftp.json`, Editor, Pull), liest KsCode die Projekt-Einstellungen neu und das Fenster lädt sie (`settingsChanged` mit Schlüssel `project.settingsFile`). Vorher galt bis zum nächsten Öffnen des Projekts der alte Stand: Settings › Deployment zeigte keine übernommenen Server, und OK im Dialog schrieb die alte Liste zurück.          | ja                 |
 | C14 | `crates/ide-vfs/src/watch.rs` (`SYNC_WATCH_TIME`, `watch_tree_until`), Test `startup_watching_stops_at_its_deadline`                                                                                                                                                                                   | Beim Öffnen meldet der Dateiwächter bis zu 256 Ordner an, bevor das Projekt aufgeht – auf dem ausgelasteten CIFS-Netzlaufwerk je ~0,3 s, zusammen über eine Minute „Opening the project“. Jetzt höchstens 1,5 s, den Rest übernimmt wie bisher der Wächter-Thread. Lokal unverändert.                                                                                                                                                         | ja                 |
 | C15 | `src/features/deployment/model.ts` (`serverForPath`), `index.ts` (`followActiveFile`, folgt Editor und Projektbaum), Tests in `model.test.ts`, `follow.test.ts`                                                                                                                                        | Das Werkzeugfenster Remote Host zeigt den Server des Ordners, in dem die aktive Datei bzw. der markierte Knoten liegt (längste passende Zuordnung) – Projekte mit Shopware- und TYPO3-Ordner und je eigener sftp.json, Standard ist die Gruppe. Dateien ohne Zuordnung lassen die Wahl stehen; manuell wählen geht weiter.                                                                                                                    | vielleicht         |
+| C16 | `crates/ide-workspace/src/roots/detect.rs` (`detect_within`), `crates/ide-host/src/project.rs` (`OPEN_ROOTS_TIME`, Suche im Hintergrund nach `mark("watcher")`), Test `detection_within_a_deadline_stops_and_says_so`                                                                                  | Die Erkennung der Projektwurzeln liest beim Öffnen bis zu 4000 Ordner (je ein `read_dir`); auf dem ausgelasteten CIFS-Laufwerk 2 Minuten „Opening the project“ (`roots 127497` ms bei 300 Ordnern). Jetzt höchstens 2 s beim Öffnen, den Rest sucht ein Thread und setzt die Wurzeln nach (`ProjectRootsChanged`, wie bei Änderungen).                                                                                                        | ja                 |
 
 ## Tests vor jedem Release
 
@@ -99,6 +100,7 @@ cargo test -p ide-workspace                  # C9, C12
 cargo test -p ide-host plugins               # C8, C10, C11
 cargo test -p ide-host --test project_settings_file   # C13
 cargo test -p ide-vfs --lib watch              # C14
+cargo test -p ide-workspace --lib roots        # C16
 cargo test -p openidea --lib window          # A5 Update-Quellen
 pnpm exec vitest run src/features/plugins src/features/project-tree src/features/vcs src/features/deployment
 ```
