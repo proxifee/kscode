@@ -640,9 +640,11 @@ fn config_endpoints<R: tauri::Runtime>(app: &AppHandle<R>) -> Vec<String> {
 }
 
 /// The Stable channel's GitHub manifest, `plugins.updater.endpoints` of a stable build.
-const STABLE_ENDPOINT: &str = "https://github.com/l0ng-ai/openidea/releases/latest/download/latest.json";
+// KsCode (A5): the fork's releases; OpenIDEA's manifests are signed with another key.
+const STABLE_ENDPOINT: &str = "https://github.com/proxifee/kscode/releases/latest/download/latest.json";
 /// The Nightly channel's manifest, which `scripts/nightly-prepare.ts` writes into a nightly build.
-const NIGHTLY_ENDPOINT: &str = "https://github.com/l0ng-ai/openidea/releases/download/nightly/latest.json";
+// KsCode builds no nightlies: "Nightly" finds nothing instead of offering OpenIDEA's.
+const NIGHTLY_ENDPOINT: &str = "https://github.com/proxifee/kscode/releases/download/nightly/latest.json";
 
 /// The endpoints tried in order. The build's configured endpoint serves its own channel and
 /// the other channel's manifest is the official one. Stable tries `source` first and the other
