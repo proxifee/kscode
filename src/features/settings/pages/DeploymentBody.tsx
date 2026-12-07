@@ -13,6 +13,7 @@ import {
   deploymentConnectable,
   deploymentConnection,
   deploymentSecretKey,
+  sftpOwnLogin,
   type DeploymentGroupValid,
   type DeploymentServerValid,
   type FtpConnectionValid,
@@ -35,6 +36,7 @@ import {
 import { GlobListEditor, Row } from "../components/Form";
 import { SshConfigSelect, useSshConfigs } from "../components/SshConfigSelect";
 import { usePageContext, useSetting, useSettingsFormFor } from "../components/context";
+import { rebaseSettings, resetPage } from "../model/staging";
 import {
   addMapping,
   fixDefaultServer,
@@ -329,10 +331,13 @@ function FtpRows({
   ftp,
   secret,
   update,
+  sftp = false,
 }: {
   ftp: FtpConnectionValid;
   secret: ReturnType<typeof useFtpPassword>;
   update: (patch: Partial<FtpConnectionValid>) => void;
+  /** KsCode C18: the own login of an SFTP server (no passive mode, port 22). */
+  sftp?: boolean;
 }) {
   const hostId = useId();
   const portId = useId();
@@ -360,7 +365,7 @@ function FtpRows({
             className={styles.port}
             inputMode="numeric"
             value={portText}
-            placeholder="21"
+            placeholder={sftp ? "22" : "21"}
             invalid={!!portText.trim() && parseSshPort(portText) === null}
             onChange={(e) => {
               setPortText(e.target.value);
@@ -385,10 +390,23 @@ function FtpRows({
           autoComplete="off"
           className={styles.wide}
           value={secret.value.password}
-          placeholder={secret.saved && !secret.value.password ? tx("Password already stored") : undefined}
+          placeholder={
+            secret.saved && !secret.value.password
+              ? tx("Password already stored")
+              : ftp.passwordFile
+                ? tx("From sftp.json")
+                : undefined
+          }
           onChange={(e) => secret.set({ ...secret.value, password: e.target.value })}
         />
       </Row>
+      {ftp.passwordFile && (
+        <div className={styles.option}>
+          <span className={styles.fileNote} title={ftp.passwordFile}>
+            <T>Without a password here, the one in sftp.json is used:</T> {ftp.passwordFile}
+          </span>
+        </div>
+      )}
       <div className={styles.option}>
         <Checkbox
           checked={secret.value.save}
@@ -396,9 +414,11 @@ function FtpRows({
           label="Save password"
         />
       </div>
-      <div className={styles.option}>
-        <Checkbox checked={ftp.passive} onChange={(passive) => update({ passive })} label="Passive mode" />
-      </div>
+      {!sftp && (
+        <div className={styles.option}>
+          <Checkbox checked={ftp.passive} onChange={(passive) => update({ passive })} label="Passive mode" />
+        </div>
+      )}
     </>
   );
 }
@@ -419,9 +439,11 @@ function ConnectionTab({
   const [result, setTest] = useState<TestState | null>(null);
   const connection = deploymentConnection(server);
   const ftp = server.kind === "ftp" || server.kind === "ftps";
-  const secret = useFtpPassword(deploymentSecretKey(server), ftp);
+  // KsCode C18: an SFTP server without an SSH configuration logs in with host, user and password
+  const ownLogin = sftpOwnLogin(server);
+  const secret = useFtpPassword(deploymentSecretKey(server), ftp || ownLogin);
   // A password typed but not applied yet is what Test Connection logs in with.
-  const typedPassword = (ftp && secret.value.password) || null;
+  const typedPassword = ((ftp || ownLogin) && secret.value.password) || null;
   const testKey = JSON.stringify([server.kind, server.sshConfig, server.ftp, server.rootPath, typedPassword]);
   const test = result?.ssh === testKey ? result : null;
   const rootId = useId();
@@ -460,6 +482,14 @@ function ConnectionTab({
             <T>Configure…</T>
           </PageLink>
         </Row>
+      )}
+      {ownLogin && (
+        <FtpRows
+          sftp
+          ftp={server.ftp}
+          secret={secret}
+          update={(patch) => update({ ftp: { ...server.ftp, ...patch } })}
+        />
       )}
       {ftp && (
         <FtpRows ftp={server.ftp} secret={secret} update={(patch) => update({ ftp: { ...server.ftp, ...patch } })} />
@@ -735,6 +765,56 @@ function GroupPanel({
 
 type Selection = { kind: "server" | "group"; id: string } | null;
 
+/** KsCode C19: the INOVANET Deploy plugin, whose command reads a project's `.vscode/sftp.json` files. */
+const SFTP_JSON_PLUGIN = "inovanet.deploy";
+const SFTP_JSON_COMMAND = "import-sftp-json";
+
+/**
+ * KsCode C19: reads the project's sftp.json files again (when the servers went wrong), then shows
+ * the settings the plugin wrote instead of this page's edits.
+ */
+function ReloadSftpJson() {
+  const { pageId } = usePageContext();
+  const hasProject = useProject((s) => !!s.project);
+  const [busy, setBusy] = useState(false);
+  const [failure, setFailure] = useState<string | null>(null);
+  if (!hasProject || !isTauri()) return null;
+  const reload = async () => {
+    setBusy(true);
+    setFailure(null);
+    try {
+      await call(commands.pluginRunCommand(SFTP_JSON_PLUGIN, SFTP_JSON_COMMAND, null, null, null, null, null, null));
+      const fresh = await commands.projectCurrent();
+      if (fresh) useProject.setState({ project: fresh, settings: fresh.settings });
+      resetPage(pageId);
+      rebaseSettings();
+    } catch (e) {
+      setFailure(errorText(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <>
+      <Button
+        size="small"
+        icon="refresh"
+        disabled={busy}
+        title="Read the .vscode/sftp.json files again (INOVANET Deploy); replaces the servers taken from them"
+        onClick={() => void reload()}
+      >
+        sftp.json
+      </Button>
+      {busy && <Spinner />}
+      {failure && (
+        <span className={styles.toolbarError} title={failure}>
+          {failure}
+        </span>
+      )}
+    </>
+  );
+}
+
 export function DeploymentServersEditor() {
   const tx = useTx();
   const [servers, setServers] = useSetting<DeploymentServerValid[]>("deployment.servers");
@@ -874,6 +954,7 @@ export function DeploymentServersEditor() {
               if (id) setDefaultServer(id);
             }}
           />
+          <ReloadSftpJson />
         </div>
         <div
           className={styles.serverList}

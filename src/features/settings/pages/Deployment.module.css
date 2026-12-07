@@ -85,6 +85,22 @@
   font-size: var(--fs-small);
   line-height: 1.4;
 }
+/* KsCode C19: why reading the sftp.json files failed, next to the button (full text on hover). */
+.toolbarError {
+  color: var(--danger);
+  font-size: var(--fs-small);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* KsCode C18: where a server's password comes from (a long sftp.json path). */
+.fileNote {
+  color: var(--fg-subtle);
+  font-size: var(--fs-small);
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
 .ok {
   color: var(--success);
 }
