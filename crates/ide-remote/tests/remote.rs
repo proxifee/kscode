@@ -469,3 +469,57 @@ async fn runs_a_configuration_on_a_target() {
     assert!(text.contains("Process finished with exit code 0"), "{text}");
     assert!(!runs.list()[0].running);
 }
+
+/// KsCode C18: an SFTP server without an SSH configuration logs in itself, with its own host and
+/// user and the password of the sftp.json it was imported from (no credential store needed); its
+/// unknown host key and a missing password are handled under the server's own key.
+#[tokio::test]
+async fn an_sftp_server_logs_in_itself_with_the_password_of_its_sftp_json() {
+    ide_ssh::secrets::testing::use_memory_store();
+    let tmp = tempfile::tempdir().unwrap();
+    let server_root = tmp.path().join("server");
+    std::fs::create_dir_all(server_root.join("srv/app")).unwrap();
+    let port = ide_ssh::testing::sshd(server_root.clone(), Arc::new(|_| (String::new(), 0))).await;
+    let files = SshFiles { known_hosts: tmp.path().join("known_hosts"), config: None };
+    let ssh = Arc::new(ide_ssh::SshManager::with_files(tmp.path().join("ssh-passwords.json"), files));
+    let service = ide_remote::service::RemoteService::new(ssh.clone(), tmp.path().join("cache"));
+    let json = tmp.path().join("sftp.json");
+    std::fs::write(
+        &json,
+        r#"{"name":"Dataexchange","host":"127.0.0.1","protocol":"sftp","username":"dev","password":"secret"}"#,
+    )
+    .unwrap();
+    let mut server = server();
+    server.ftp = ide_core::remote_settings::FtpConnection {
+        host: "127.0.0.1".into(),
+        port: Some(port),
+        user: "dev".into(),
+        password_file: json.to_string_lossy().into_owned(),
+        ..Default::default()
+    };
+    let connection = ide_remote::service::connection(&server);
+    assert!(matches!(&connection, ide_ssh::FsConnection::Sftp { ssh, login: Some(_), .. } if ssh.is_empty()));
+
+    let err = service.test_connection(&connection, "/srv").await.unwrap_err();
+    assert!(err.message.to_lowercase().contains("host key"), "{err:?}");
+    ssh.trust_host(&ide_remote::service::sftp_secret_key("s")).await.unwrap();
+    service.test_connection(&connection, "/srv").await.unwrap();
+
+    // without a password file the login asks for the password, saved under `sftp:<server id>`
+    let mut other = server.clone();
+    other.id = "t".into();
+    other.ftp.password_file.clear();
+    let connection = ide_remote::service::connection(&other);
+    let err = service.test_connection(&connection, "/srv").await.unwrap_err();
+    assert_eq!(err.kind, ide_core::error::ErrorKind::PermissionDenied, "{err:?}");
+    ssh.set_secret(&ide_remote::service::sftp_secret_key("t"), Some("secret".into()), false).unwrap();
+    service.test_connection(&connection, "/srv").await.unwrap();
+
+    // an SSH configuration, when one is set, is used instead of the own login
+    let mut with_config = server.clone();
+    with_config.ssh_config = "ssh-1".into();
+    assert!(matches!(
+        ide_remote::service::connection(&with_config),
+        ide_ssh::FsConnection::Sftp { ssh, login: None, .. } if ssh == "ssh-1"
+    ));
+}

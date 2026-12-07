@@ -13,6 +13,12 @@ use std::path::Path;
 pub enum FsConnection {
     Sftp {
         ssh: String,
+        /// KsCode C18: without `ssh`, the deployment server `server` logs in with its own `login`
+        /// (host, port, user, password file of an imported sftp.json; password from its saved one).
+        #[serde(default)]
+        server: String,
+        #[serde(default)]
+        login: Option<FtpConnection>,
     },
     /// `server`: the deployment server whose saved password is used.
     Ftp {
