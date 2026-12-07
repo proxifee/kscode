@@ -153,11 +153,28 @@ pub struct FtpConnection {
     pub user: String,
     /// Passive mode (the client opens data connections); off: active mode.
     pub passive: bool,
+    /// KsCode C18: absolute path of a JSON file whose `password` is used when none was entered or
+    /// saved: VS Code SFTP's `.vscode/sftp.json`, which keeps working where no credential store
+    /// is (a remote window's server). Empty: none.
+    pub password_file: String,
 }
 
 impl Default for FtpConnection {
     fn default() -> Self {
-        Self { host: String::new(), port: None, user: String::new(), passive: true }
+        Self { host: String::new(), port: None, user: String::new(), passive: true, password_file: String::new() }
+    }
+}
+
+impl FtpConnection {
+    /// KsCode C18: the `password` of [`Self::password_file`], if it has one.
+    pub fn file_password(&self) -> Option<String> {
+        let path = self.password_file.trim();
+        if path.is_empty() {
+            return None;
+        }
+        let text = std::fs::read_to_string(path).ok()?;
+        let json: serde_json::Value = serde_json::from_str(&text).ok()?;
+        json.get("password").and_then(|p| p.as_str()).filter(|p| !p.is_empty()).map(str::to_owned)
     }
 }
 
@@ -170,7 +187,8 @@ pub struct DeploymentServer {
     pub name: String,
     /// [`SshConfiguration::id`].
     pub ssh_config: String,
-    /// FTP / FTPS servers.
+    /// FTP / FTPS servers; KsCode C18: also an SFTP server's own login when it has no
+    /// [`Self::ssh_config`] (host, port, user and the password file of an imported sftp.json).
     pub ftp: FtpConnection,
     /// Absolute remote folder the mappings are relative to; empty = the login directory.
     pub root_path: String,
@@ -285,8 +303,13 @@ mod deployment_tests {
         assert_eq!(legacy.kind, DeploymentType::Sftp);
         assert_eq!(legacy.ssh_config, "ssh");
         assert!(legacy.ftp.passive);
-        let ftp =
-            FtpConnection { host: "ftp.example.com".into(), port: Some(2121), user: "web".into(), passive: false };
+        let ftp = FtpConnection {
+            host: "ftp.example.com".into(),
+            port: Some(2121),
+            user: "web".into(),
+            passive: false,
+            ..Default::default()
+        };
         for kind in [DeploymentType::Sftp, DeploymentType::Ftp, DeploymentType::Ftps, DeploymentType::Local] {
             let server = DeploymentServer { kind, ftp: ftp.clone(), ..legacy.clone() };
             assert_eq!(
@@ -294,6 +317,23 @@ mod deployment_tests {
                 server
             );
         }
+    }
+
+    /// KsCode C18: the password of an imported sftp.json, without a credential store.
+    #[test]
+    fn a_password_file_gives_its_password() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("sftp.json");
+        std::fs::write(&file, r#"{"host":"h","username":"u","password":"geheim","remotePath":"/"}"#).unwrap();
+        let ftp = FtpConnection { password_file: file.to_string_lossy().into_owned(), ..Default::default() };
+        assert_eq!(ftp.file_password().as_deref(), Some("geheim"));
+        std::fs::write(&file, r#"{"host":"h","password":""}"#).unwrap();
+        assert_eq!(ftp.file_password(), None, "an empty password is none");
+        std::fs::write(&file, "not json").unwrap();
+        assert_eq!(ftp.file_password(), None);
+        assert_eq!(FtpConnection::default().file_password(), None, "no file");
+        let legacy: FtpConnection = serde_json::from_str(r#"{"host":"h","user":"u"}"#).unwrap();
+        assert!(legacy.password_file.is_empty(), "settings without the field still load");
     }
 
     #[test]

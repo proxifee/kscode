@@ -139,15 +139,31 @@ impl RemoteService {
     async fn fs_with(&self, connection: &FsConnection, password: Option<String>) -> IdeResult<RemoteFs> {
         match connection {
             FsConnection::Local => Ok(RemoteFs::Local),
-            FsConnection::Sftp { ssh } => {
+            FsConnection::Sftp { ssh, server, login } => {
                 if ssh.is_empty() {
-                    return Err(IdeError::invalid("the deployment server has no SSH configuration"));
+                    // KsCode C18: a server with its own login (an imported sftp.json)
+                    let Some(login) = login.as_ref().filter(|l| !l.host.trim().is_empty()) else {
+                        return Err(IdeError::invalid("the deployment server has no SSH configuration"));
+                    };
+                    let key = sftp_secret_key(server);
+                    let password = password.or_else(|| self.ssh.password(&key)).or_else(|| login.file_password());
+                    let target = ide_ssh::SshTarget {
+                        host: login.host.trim().to_owned(),
+                        port: login.port,
+                        user: login.user.trim().to_owned(),
+                        auth: ide_core::remote_settings::SshAuth::Password,
+                        key_file: String::new(),
+                    };
+                    let session = self.ssh.login_session(&key, &target, password).await?;
+                    return Ok(RemoteFs::new(session.sftp().await?).with_shell(session));
                 }
                 let session = self.ssh.session(ssh).await?;
                 Ok(RemoteFs::new(session.sftp().await?).with_shell(session))
             }
             FsConnection::Ftp { server, secure, ftp } => {
-                let password = password.or_else(|| self.ssh.password(&ide_ssh::ftp::secret_key(server)));
+                let password = password
+                    .or_else(|| self.ssh.password(&ide_ssh::ftp::secret_key(server)))
+                    .or_else(|| ftp.file_password());
                 Ok(RemoteFs::Ftp(ide_ssh::ftp::FtpFs::connect(ftp, *secure, password).await?))
             }
         }
@@ -771,7 +787,12 @@ fn sanitize(s: &str) -> String {
 pub fn connection(server: &DeploymentServer) -> FsConnection {
     match server.kind {
         DeploymentType::Local => FsConnection::Local,
-        DeploymentType::Sftp => FsConnection::Sftp { ssh: server.ssh_config.clone() },
+        DeploymentType::Sftp => FsConnection::Sftp {
+            ssh: server.ssh_config.clone(),
+            server: server.id.clone(),
+            // KsCode C18: without an SSH configuration the server's own login, when it has a host
+            login: (server.ssh_config.is_empty() && !server.ftp.host.trim().is_empty()).then(|| server.ftp.clone()),
+        },
         DeploymentType::Ftp | DeploymentType::Ftps => FsConnection::Ftp {
             server: server.id.clone(),
             secure: server.kind == DeploymentType::Ftps,
@@ -780,10 +801,16 @@ pub fn connection(server: &DeploymentServer) -> FsConnection {
     }
 }
 
+/// KsCode C18: key of the saved password of SFTP server `server` that logs in itself.
+pub fn sftp_secret_key(server: &str) -> String {
+    format!("sftp:{server}")
+}
+
 fn cache_key(connection: &FsConnection) -> String {
     match connection {
         FsConnection::Local => "local".to_owned(),
-        FsConnection::Sftp { ssh } => format!("sftp-{ssh}"),
+        FsConnection::Sftp { ssh, server, .. } if ssh.is_empty() => format!("sftp-login-{server}"),
+        FsConnection::Sftp { ssh, .. } => format!("sftp-{ssh}"),
         FsConnection::Ftp { server, .. } => format!("ftp-{server}"),
     }
 }

@@ -158,6 +158,28 @@ impl SshManager {
         Ok(session)
     }
 
+    /// KsCode C18: the shared session of a deployment server that logs in itself (no SSH
+    /// configuration), kept under `key`, connecting with `target` and password `secret` if needed.
+    /// An unknown host key is kept under `key` too, for [`SshManager::trust_host`].
+    pub async fn login_session(
+        &self,
+        key: &str,
+        target: &SshTarget,
+        secret: Option<String>,
+    ) -> IdeResult<Arc<Session>> {
+        if let Some(s) = self.live(key) {
+            return Ok(s);
+        }
+        let lock = self.opening.lock().entry(key.to_owned()).or_default().clone();
+        let _opening = lock.lock().await;
+        if let Some(s) = self.live(key) {
+            return Ok(s);
+        }
+        let session = Arc::new(self.connect(key, target, secret.as_deref()).await?);
+        self.sessions.lock().insert(key.to_owned(), session.clone());
+        Ok(session)
+    }
+
     fn live(&self, id: &str) -> Option<Arc<Session>> {
         let mut sessions = self.sessions.lock();
         match sessions.get(id) {

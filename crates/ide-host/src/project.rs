@@ -227,11 +227,13 @@ impl Host {
         let settings = SettingsStore::load(&self.config_dir, Some(&root));
         // Builds may have changed while no watcher was looking.
         ide_build::gradle::forget_build_dirs(&root);
-        // KsCode C16: a bounded search while the window waits, the rest in the background below
-        let (initial_roots, roots_complete) =
-            ide_workspace::roots::detect_within(&root, Some(Instant::now() + OPEN_ROOTS_TIME));
+        // KsCode C16/C17: a bounded search while the window waits (the project's roots and its
+        // workspace members' share one deadline), the rest in the background once it is open
+        let roots_deadline = Instant::now() + OPEN_ROOTS_TIME;
+        let (initial_roots, roots_complete) = ide_workspace::roots::detect_within(&root, Some(roots_deadline));
         let detected_roots = Arc::new(RwLock::new(initial_roots));
-        let member_excludes: MemberExcludes = Arc::new(RwLock::new(member_excludes(&settings, &root)));
+        let (initial_members, members_complete) = member_excludes_within(&settings, &root, Some(roots_deadline));
+        let member_excludes: MemberExcludes = Arc::new(RwLock::new(initial_members));
         let initial_member_trust: BTreeMap<PathBuf, bool> = ide_workspace::workspace::Workspace::load(&root)
             .ok()
             .flatten()
@@ -619,6 +621,9 @@ impl Host {
         let vcs_status_flight: Arc<VcsStatusFlight> = Arc::default();
         let libraries_flight: Arc<LibrariesFlight> = Arc::default();
         let library_watch: Arc<Mutex<Option<ide_sdk::libraries::WatchedLibraryRoot>>> = Arc::default();
+        // KsCode C17: the project's watcher and its workspace members' share one time for watching
+        // folders while the window waits (each had its own C14 1.5 s: 6 s for four shop folders).
+        let watch_time = ide_vfs::sync_deadline(Instant::now() + OPEN_WATCH_TIME);
         let watcher = {
             let files_events_active = files_events_active.clone();
             let run_configs_flight = run_configs_flight.clone();
@@ -963,39 +968,8 @@ impl Host {
                 Some((r.clone(), w))
             })
             .collect();
+        drop(watch_time);
         mark("watcher");
-        if !roots_complete {
-            let (root, settings, sink, index) = (root.clone(), settings.clone(), sink.clone(), index.clone());
-            let (detected_roots, member_excludes, build_cache) =
-                (detected_roots.clone(), member_excludes.clone(), build_cache.clone());
-            let (trusted, watcher) = (trusted.clone(), Arc::downgrade(&watcher));
-            let spawned = std::thread::Builder::new().name("openidea-roots".into()).spawn(move || {
-                let fresh = ide_workspace::roots::detect(&root);
-                if *detected_roots.read() == fresh {
-                    return;
-                }
-                let effective = settings.effective();
-                let members = member_excludes.read();
-                let fresh_excludes = exclude_globs(&root, &effective, &fresh, &members);
-                index.set_scope(
-                    index_roots(
-                        &root,
-                        content_roots(&effective, &root, &build_cache, trusted.load(Ordering::Acquire)),
-                        &effective,
-                        &members,
-                    ),
-                    fresh_excludes.clone(),
-                );
-                if let Some(watcher) = watcher.upgrade() {
-                    watcher.set_excludes(&fresh_excludes);
-                }
-                *detected_roots.write() = fresh;
-                sink.emit(IdeEvent::ProjectRootsChanged { root: root.clone().into() });
-            });
-            if let Err(e) = spawned {
-                tracing::warn!("root detection in the background: {e}");
-            }
-        }
         {
             let (root, repos, settings, sink) = (root.clone(), repos.clone(), settings.clone(), sink.clone());
             let (build_cache, git_metadata) = (build_cache.clone(), git_metadata.clone());
@@ -1101,6 +1075,21 @@ impl Host {
                     p.watch_for_language_servers(roots);
                 }
             }));
+        }
+        if !roots_complete || !members_complete {
+            // KsCode C16/C17: finish the searches the opening cut short, without holding the project
+            let weak = Arc::downgrade(&project);
+            let (root, settings) = (project.root.clone(), project.settings.clone());
+            let spawned = std::thread::Builder::new().name("openidea-roots".into()).spawn(move || {
+                let roots = (!roots_complete).then(|| ide_workspace::roots::detect(&root));
+                let members = (!members_complete).then(|| self::member_excludes(&settings, &root));
+                if let Some(project) = weak.upgrade() {
+                    project.finish_open_detection(roots, members);
+                }
+            });
+            if let Err(e) = spawned {
+                tracing::warn!("root detection in the background: {e}");
+            }
         }
         {
             let weak = Arc::downgrade(&project);
@@ -2417,6 +2406,32 @@ impl Project {
         self.sink.emit(IdeEvent::ProjectRootsChanged { root: self.root.clone().into() });
     }
 
+    /// KsCode C16/C17: what the bounded search while the project opened left out (its own roots,
+    /// the workspace members' excluded folders), found in the background; applied when it differs.
+    fn finish_open_detection(
+        &self,
+        roots: Option<Vec<ide_workspace::roots::SourceFolder>>,
+        members: Option<BTreeMap<PathBuf, Vec<String>>>,
+    ) {
+        let mut changed = false;
+        if let Some(fresh) = roots
+            && *self.detected_roots.read() != fresh
+        {
+            *self.detected_roots.write() = fresh;
+            changed = true;
+        }
+        if let Some(fresh) = members
+            && *self.member_excludes.read() != fresh
+        {
+            *self.member_excludes.write() = fresh;
+            changed = true;
+        }
+        if changed {
+            self.apply_index_scope();
+            self.sink.emit(IdeEvent::ProjectRootsChanged { root: self.root.clone().into() });
+        }
+    }
+
     /// Applies changed content roots and exclude settings to the index (which
     /// rescans in the background) and the file watchers, without reopening the project.
     pub fn refresh_index_scope(&self) {
@@ -2424,6 +2439,14 @@ impl Project {
             return;
         }
         *self.member_excludes.write() = member_excludes(&self.settings, &self.root);
+        self.apply_index_scope();
+    }
+
+    /// [`Self::refresh_index_scope`] with the workspace members' excluded folders as they are.
+    fn apply_index_scope(&self) {
+        if self.light {
+            return;
+        }
         let external =
             external_maven_roots(&self.root, &self.settings.effective(), &self.build_cache_dir(), self.is_trusted());
         if *self.external_roots.read() != external {
@@ -2565,23 +2588,38 @@ type MemberExcludes = Arc<RwLock<BTreeMap<PathBuf, Vec<String>>>>;
 /// The excluded folders of the workspace's projects besides `root`, each from its own Project
 /// Structure settings and build files (as when it is opened alone), relative to its folder.
 fn member_excludes(settings: &SettingsStore, root: &Path) -> BTreeMap<PathBuf, Vec<String>> {
-    let Ok(Some(workspace)) = ide_workspace::workspace::Workspace::load(root) else { return BTreeMap::new() };
+    member_excludes_within(settings, root, None).0
+}
+
+/// KsCode C17: [`member_excludes`] with each member's root detection stopped once `deadline`
+/// passed; `true` when every one got through. Opening a workspace of shops (vendor folders) on a
+/// network share spent 16 s here, after C16 had bounded the project's own detection.
+fn member_excludes_within(
+    settings: &SettingsStore,
+    root: &Path,
+    deadline: Option<Instant>,
+) -> (BTreeMap<PathBuf, Vec<String>>, bool) {
+    let Ok(Some(workspace)) = ide_workspace::workspace::Workspace::load(root) else { return (BTreeMap::new(), true) };
     // A workspace folder is no project of its own: its excluded folders apply in every member.
     let shared = match workspace.is_container(root) {
         true => linked_roots(root, &settings.effective(), &[]).excluded_globs(),
         false => Vec::new(),
     };
-    workspace
+    let mut complete = true;
+    let members = workspace
         .projects
         .into_iter()
         .filter(|p| p != root && p.is_dir())
         .map(|p| {
             let own = settings.for_project(&p).effective();
+            let (detected, done) = ide_workspace::roots::detect_within(&p, deadline);
+            complete &= done;
             let mut globs = shared.clone();
-            globs.extend(linked_roots(&p, &own, &ide_workspace::roots::detect(&p)).excluded_globs());
+            globs.extend(linked_roots(&p, &own, &detected).excluded_globs());
             (p, globs)
         })
-        .collect()
+        .collect();
+    (members, complete)
 }
 
 /// The exclude globs below the workspace project `dir`: the ignored names and "Exclude files"
@@ -3144,6 +3182,10 @@ fn watched_files_changed(lsp: &ide_lsp::LspManager, batch: &ide_vfs::FsBatch) {
 /// KsCode C16: how long opening a project searches for source roots before it goes on and
 /// finishes the search in the background.
 const OPEN_ROOTS_TIME: Duration = Duration::from_secs(2);
+
+/// KsCode C17: how long opening a project watches folders of the project and its workspace
+/// members together before the watcher threads take the rest over.
+const OPEN_WATCH_TIME: Duration = Duration::from_secs(2);
 
 /// `IdeEvent::SettingsChanged` key when `.openidea/settings.toml` changed on disk (KsCode C13):
 /// the window loads its settings again.
@@ -3973,7 +4015,7 @@ mod composer_tests {
 
 #[cfg(test)]
 mod content_roots_tests {
-    use super::{SettingsStore, content_roots, exclude_globs, member_excludes, root_globs};
+    use super::{SettingsStore, content_roots, exclude_globs, member_excludes, member_excludes_within, root_globs};
     use std::path::Path;
 
     #[test]
@@ -4112,6 +4154,19 @@ mod content_roots_tests {
         let members = member_excludes(&store(&ws), &ws);
         assert_eq!(members[&other], ["/dist", "/gen"]);
         assert_eq!(members[&root], ["/dist", "/target"]);
+
+        // KsCode C17: past its deadline each member's search stops after the member's folder and
+        // says so (opening goes on); the full search afterwards finds what it left out.
+        let env = other.join("tools").join("env");
+        std::fs::create_dir_all(&env).unwrap();
+        std::fs::write(env.join("pyvenv.cfg"), "home = /usr/bin\n").unwrap();
+        let (cut, complete) = member_excludes_within(&store(&ws), &ws, Some(std::time::Instant::now()));
+        assert!(!complete, "the search was cut short");
+        assert!(!cut[&other].iter().any(|g| g.contains("tools/env")), "{cut:?}");
+        assert_eq!(cut[&other][..2], ["/dist", "/gen"], "the settings' folders are there anyway");
+        let full = member_excludes(&store(&ws), &ws);
+        assert!(full[&other].iter().any(|g| g == "/tools/env"), "{full:?}");
+        assert!(member_excludes_within(&store(&ws), &ws, None).1, "without a deadline it gets through");
     }
 }
 
