@@ -29,6 +29,12 @@ export interface FtpConnectionValid {
   /** Empty: anonymous login. */
   user: string;
   passive: boolean;
+  /**
+   * KsCode C18: a JSON file (VS Code SFTP's `.vscode/sftp.json`) whose `password` is used when
+   * none was entered or saved; empty: none. Also the login of an SFTP server without an SSH
+   * configuration (with host, port and user).
+   */
+  passwordFile: string;
 }
 
 export interface DeploymentServerValid {
@@ -109,7 +115,7 @@ export const DEFAULT_DEPLOYMENT_SERVER: DeploymentServerValid = {
   id: "",
   name: "",
   sshConfig: "",
-  ftp: { host: "", port: null, user: "", passive: true },
+  ftp: { host: "", port: null, user: "", passive: true, passwordFile: "" },
   rootPath: "",
   webUrl: "",
   mappings: [{ local: "", deployment: "", web: "" }],
@@ -204,7 +210,13 @@ function validateMappings(raw: unknown): DeploymentMappingValid[] {
 
 function validateFtp(raw: unknown): FtpConnectionValid {
   const o = obj(raw);
-  return { host: text(o.host, ""), port: port(o.port), user: text(o.user, ""), passive: bool(o.passive, true) };
+  return {
+    host: text(o.host, ""),
+    port: port(o.port),
+    user: text(o.user, ""),
+    passive: bool(o.passive, true),
+    passwordFile: text(o.passwordFile, ""),
+  };
 }
 
 export function validateDeployment(raw: unknown): DeploymentSettingsValid {
@@ -287,8 +299,12 @@ export const inContainer = (target: { kind: string }) => target.kind === "docker
 
 export type DeploymentConnection =
   | { kind: "local" }
-  | { kind: "sftp"; ssh: string }
+  | { kind: "sftp"; ssh: string; server?: string; login?: FtpConnectionValid | null }
   | { kind: "ftp"; server: string; secure: boolean; ftp: FtpConnectionValid };
+
+/** KsCode C18: an SFTP server without an SSH configuration logs in itself (an imported sftp.json). */
+export const sftpOwnLogin = (server: DeploymentServerValid) =>
+  server.kind === "sftp" && !server.sshConfig && !!server.ftp.host.trim();
 
 /** Backend connection descriptor for deployment and folder browsing. */
 export function deploymentConnection(server: DeploymentServerValid): DeploymentConnection {
@@ -296,7 +312,9 @@ export function deploymentConnection(server: DeploymentServerValid): DeploymentC
     case "local":
       return { kind: "local" };
     case "sftp":
-      return { kind: "sftp", ssh: server.sshConfig };
+      return sftpOwnLogin(server)
+        ? { kind: "sftp", ssh: "", server: server.id, login: server.ftp }
+        : { kind: "sftp", ssh: server.sshConfig };
     case "ftp":
     case "ftps":
       return { kind: "ftp", server: server.id, secure: server.kind === "ftps", ftp: server.ftp };
@@ -308,7 +326,8 @@ export function deploymentConnection(server: DeploymentServerValid): DeploymentC
  * configuration's id, `ftp:<server id>` for FTP, or empty when there is none.
  */
 export function connectionSecretKey(connection: { kind: string; ssh?: string; server?: string }): string {
-  if (connection.kind === "sftp") return connection.ssh ?? "";
+  // KsCode C18: `sftp:<server id>` for an SFTP server that logs in itself
+  if (connection.kind === "sftp") return connection.ssh || (connection.server ? `sftp:${connection.server}` : "");
   if (connection.kind === "ftp") return `ftp:${connection.server ?? ""}`;
   return "";
 }
@@ -317,7 +336,7 @@ export const deploymentSecretKey = (server: DeploymentServerValid) => connection
 
 /** Whether `server` has what it needs to connect (an SSH configuration, an FTP host). */
 export function deploymentConnectable(server: DeploymentServerValid): boolean {
-  if (server.kind === "sftp") return !!server.sshConfig;
+  if (server.kind === "sftp") return !!server.sshConfig || sftpOwnLogin(server);
   if (server.kind === "ftp" || server.kind === "ftps") return !!server.ftp.host.trim();
   return true;
 }

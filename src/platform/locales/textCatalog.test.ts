@@ -208,6 +208,8 @@ const UNTRANSLATED = new Set<string>([
   "npx",
   "OpenIDEA",
   "KsCode",
+  // KsCode C19: a file name on the Deployment button
+  "sftp.json",
   "Oracle",
   "Snowflake",
   "Spring",

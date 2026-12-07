@@ -470,8 +470,13 @@ mod tests {
     #[tokio::test]
     async fn stat_falls_back_to_cwd_when_the_parent_cannot_be_listed() {
         let (port, seen) = locked_in_server().await;
-        let connection =
-            FtpConnection { host: "127.0.0.1".into(), port: Some(port), user: "zone".into(), passive: true };
+        let connection = FtpConnection {
+            host: "127.0.0.1".into(),
+            port: Some(port),
+            user: "zone".into(),
+            passive: true,
+            ..Default::default()
+        };
         let fs = FtpFs::connect(&connection, false, Some("pw".into())).await.unwrap();
 
         // The login folder: `CWD` only, its parent is never listed.
