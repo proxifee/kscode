@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "KsCode",
-  "version": "0.1.58-kscode.2",
+  "version": "0.1.58-kscode.3",
   "identifier": "de.inovanet.kscode",
   "build": {
     "beforeDevCommand": "pnpm dev",
