@@ -98,17 +98,23 @@ describe("SFTP server with its own login (C18)", () => {
 describe("sftp.json button (C19)", () => {
   it("runs the plugin's import and shows the servers it wrote", async () => {
     mount([]);
-    mocks.current.mockResolvedValue(project([sftpServer]));
+    // the project reads the plugin's write a moment later: first still the old state
+    mocks.current
+      .mockResolvedValueOnce(project([]))
+      .mockResolvedValueOnce(project([]))
+      .mockResolvedValue(project([sftpServer]));
     fireEvent.click(screen.getByText("sftp.json"));
-    await waitFor(() => expect(screen.getByText("Dataexchange")).toBeTruthy());
+    await waitFor(() => expect(screen.getByText("Dataexchange")).toBeTruthy(), { timeout: 3000 });
     expect(mocks.run).toHaveBeenCalledWith("inovanet.deploy", "import-sftp-json", null, null, null, null, null, null);
+    expect(mocks.current.mock.calls.length).toBeGreaterThanOrEqual(3);
   });
 
   it("says why when the plugin can't", async () => {
     mount([]);
     mocks.run.mockResolvedValue({ status: "error", error: { kind: "notFound", message: "no plugin inovanet.deploy" } });
     fireEvent.click(screen.getByText("sftp.json"));
+    mocks.current.mockResolvedValue(project([]));
     await waitFor(() => expect(screen.getByText(/no plugin inovanet.deploy/)).toBeTruthy());
-    expect(mocks.current).not.toHaveBeenCalled();
+    expect(mocks.current).toHaveBeenCalledTimes(1);
   });
 });
