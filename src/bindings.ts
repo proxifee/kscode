@@ -8990,7 +8990,10 @@ export type DeploymentServer = {
 	name?: string,
 	/**  [`SshConfiguration::id`]. */
 	sshConfig?: string,
-	/**  FTP / FTPS servers. */
+	/**
+	 *  FTP / FTPS servers; KsCode C18: also an SFTP server's own login when it has no
+	 *  [`Self::ssh_config`] (host, port, user and the password file of an imported sftp.json).
+	 */
 	ftp?: FtpConnection,
 	/**  Absolute remote folder the mappings are relative to; empty = the login directory. */
 	rootPath?: string,
@@ -10768,7 +10771,12 @@ export type Fragment = {
 	text: string,
 };
 
-export type FsConnection = { kind: "sftp"; ssh: string } | 
+export type FsConnection = { kind: "sftp"; ssh: string; 
+/**
+ *  KsCode C18: without `ssh`, the deployment server `server` logs in with its own `login`
+ *  (host, port, user, password file of an imported sftp.json; password from its saved one).
+ */
+server?: string; login?: FtpConnection | null } | 
 /**  `server`: the deployment server whose saved password is used. */
 { kind: "ftp"; server: string; secure: boolean; ftp: FtpConnection } | { kind: "local" };
 
@@ -10784,6 +10792,12 @@ export type FtpConnection = {
 	user?: string,
 	/**  Passive mode (the client opens data connections); off: active mode. */
 	passive?: boolean,
+	/**
+	 *  KsCode C18: absolute path of a JSON file whose `password` is used when none was entered or
+	 *  saved: VS Code SFTP's `.vscode/sftp.json`, which keeps working where no credential store
+	 *  is (a remote window's server). Empty: none.
+	 */
+	passwordFile?: string,
 };
 
 /**

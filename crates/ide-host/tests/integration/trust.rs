@@ -92,7 +92,7 @@ async fn welcome_window_browses_selected_ssh_host_without_executing_commands() {
     state.ssh = ssh;
     state.remote = Arc::new(ide_remote::RemoteService::new(state.ssh.clone(), tmp.path().join("cache")));
     assert!(host.project("welcome").is_err());
-    let connection = FsConnection::Sftp { ssh: "selected-host".into() };
+    let connection = FsConnection::Sftp { ssh: "selected-host".into(), server: String::new(), login: None };
     let entries = host.remote.list(&connection, "/projects").await.unwrap();
     assert!(entries.iter().any(|e| e.path == "/projects/demo" && e.is_dir));
     assert!(entries.iter().any(|e| e.name == "README.md" && !e.is_dir));

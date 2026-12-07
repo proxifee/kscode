@@ -36,6 +36,28 @@ const SYNC_WATCH_BUDGET: usize = 256;
 /// (CIFS) that took ~0.3 s, and 256 of them held the project's opening for over a minute.
 const SYNC_WATCH_TIME: Duration = Duration::from_millis(1500);
 
+thread_local! {
+    /// KsCode C17: a deadline every [`Watcher::start`] on this thread shares (see [`sync_deadline`]).
+    static SYNC_DEADLINE: std::cell::Cell<Option<Instant>> = const { std::cell::Cell::new(None) };
+}
+
+/// KsCode C17: until the guard drops, the watchers this thread starts stop watching synchronously
+/// at `deadline` (or their own [`SYNC_WATCH_TIME`] if sooner), so several watchers started for one
+/// project share one time instead of taking theirs each.
+pub fn sync_deadline(deadline: Instant) -> SyncDeadline {
+    SyncDeadline(SYNC_DEADLINE.replace(Some(deadline)))
+}
+
+/// Restores the deadline that applied before [`sync_deadline`].
+#[must_use]
+pub struct SyncDeadline(Option<Instant>);
+
+impl Drop for SyncDeadline {
+    fn drop(&mut self) {
+        SYNC_DEADLINE.set(self.0);
+    }
+}
+
 /// How directories are registered with the OS.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum WatchMode {
@@ -734,7 +756,9 @@ impl DirState {
     /// Watches up to `budget` directories synchronously and returns any
     /// remaining `(dir, parent_verified)` entries for background registration.
     fn watch_tree_bounded(&self, dir: &Path, budget: usize) -> Vec<(PathBuf, bool)> {
-        self.watch_tree_until(dir, budget, Instant::now() + SYNC_WATCH_TIME)
+        let own = Instant::now() + SYNC_WATCH_TIME;
+        let shared = SYNC_DEADLINE.get();
+        self.watch_tree_until(dir, budget, shared.map_or(own, |d| d.min(own)))
     }
 
     /// Watches from `dir` until `budget` directories are watched or `deadline` passed (the
@@ -2277,6 +2301,29 @@ mod tests {
         assert_eq!(*state.watched.lock(), HashSet::from([root.clone()]), "only the root before the deadline");
         assert_eq!(deferred.len(), 3, "{deferred:?}");
         state.watch_stack(deferred, false, &mut FsBatch::default(), None);
+        assert_eq!(state.watched.lock().len(), 5);
+    }
+
+    /// KsCode C17: watchers started under one shared deadline stop at it, past it after their
+    /// root; the deadline ends with its guard.
+    #[test]
+    fn a_shared_deadline_bounds_every_watcher_started_under_it() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = dunce::canonicalize(tmp.path()).unwrap();
+        for dir in ["a/deep", "b", "c"] {
+            std::fs::create_dir_all(root.join(dir)).unwrap();
+        }
+        {
+            let _shared = super::sync_deadline(Instant::now());
+            for _ in 0..2 {
+                let state = quiet_directory_state(&root, false);
+                let deferred = state.watch_tree_bounded(&root, SYNC_WATCH_BUDGET);
+                assert_eq!(state.watched.lock().len(), 1, "only the root under the passed deadline");
+                assert_eq!(deferred.len(), 3, "{deferred:?}");
+            }
+        }
+        let state = quiet_directory_state(&root, false);
+        assert!(state.watch_tree_bounded(&root, SYNC_WATCH_BUDGET).is_empty(), "the guard is gone");
         assert_eq!(state.watched.lock().len(), 5);
     }
 

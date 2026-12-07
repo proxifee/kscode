@@ -30,7 +30,7 @@ pub async fn remote_bootstrap_list(
     ssh: String,
     path: String,
 ) -> IdeResult<Vec<ide_ssh::RemoteEntry>> {
-    state.remote.list(&ide_ssh::FsConnection::Sftp { ssh }, &path).await
+    state.remote.list(&ide_ssh::FsConnection::Sftp { ssh, server: String::new(), login: None }, &path).await
 }
 
 /// Where a remote project lives and how the server there is reached.
