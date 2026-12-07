@@ -1051,6 +1051,7 @@ describe("explicit project-window requests", () => {
       { kind: "ssh", config: "ssh-dev-1" },
       "/home/inovanet/code-server/PHP/www.a.de",
       false,
+      false,
     );
     expect(windowOpenProject).not.toHaveBeenCalled();
     expect(openProject).not.toHaveBeenCalled();
