@@ -15,6 +15,7 @@ import {
   type ToolWindowService,
 } from "../contributions";
 import { focusEditor } from "../focus";
+import { openLayout } from "./kscodeOpenLayout";
 
 export const ANCHORS: readonly ToolWindowAnchor[] = ["left", "bottom", "right"];
 
@@ -431,6 +432,8 @@ export function loadToolWindowLayout(scope: string) {
   const placements = sanitizePlacements(saved?.placements, version);
   let visible = withoutSessionWindows(sanitizeVisible(saved?.visible));
   visible = reconcile(visible, placements) ?? visible;
+  // KsCode C20: Project instead of the INOVANET Projekte view, Remote Host always open.
+  visible = openLayout(visible, placements, (id) => useContributions.getState().toolWindows.has(id));
   useToolWindowLayout.setState({
     ...initial(),
     layoutLoads: useToolWindowLayout.getState().layoutLoads + 1,

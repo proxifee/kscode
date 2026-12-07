@@ -105,7 +105,8 @@ export function activate(): () => void {
       anchor: "right",
       order: 30,
       requiresProject: true,
-      stripe: "onUse",
+      // KsCode C20: always open (kscodeOpenLayout.ts), so its button is always on the stripe.
+      stripe: "shown",
       component: lazyComponent(() => import("./RemoteHostView").then((m) => m.RemoteHostView)),
     }),
     registerOverlay({ id: "deployment.dialogs", component: DeploymentDialogs }),
