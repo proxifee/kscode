@@ -768,6 +768,8 @@ type Selection = { kind: "server" | "group"; id: string } | null;
 /** KsCode C19: the INOVANET Deploy plugin, whose command reads a project's `.vscode/sftp.json` files. */
 const SFTP_JSON_PLUGIN = "inovanet.deploy";
 const SFTP_JSON_COMMAND = "import-sftp-json";
+const RELOAD_POLLS = 12;
+const RELOAD_POLL_MS = 250;
 
 /**
  * KsCode C19: reads the project's sftp.json files again (when the servers went wrong), then shows
@@ -783,8 +785,19 @@ function ReloadSftpJson() {
     setBusy(true);
     setFailure(null);
     try {
+      const deployment = (p: Awaited<ReturnType<typeof commands.projectCurrent>>) =>
+        JSON.stringify(p?.settings.deployment ?? null);
+      const before = deployment(await commands.projectCurrent());
       await call(commands.pluginRunCommand(SFTP_JSON_PLUGIN, SFTP_JSON_COMMAND, null, null, null, null, null, null));
-      const fresh = await commands.projectCurrent();
+      // The project reads its settings file again once its watcher saw the plugin's write (C13):
+      // wait for the new state (at most a few seconds; an unchanged sftp.json writes nothing).
+      const settled = async (left: number): Promise<Awaited<ReturnType<typeof commands.projectCurrent>>> => {
+        const current = await commands.projectCurrent();
+        if (left === 0 || deployment(current) !== before) return current;
+        await new Promise((resolve) => setTimeout(resolve, RELOAD_POLL_MS));
+        return settled(left - 1);
+      };
+      const fresh = await settled(RELOAD_POLLS);
       if (fresh) useProject.setState({ project: fresh, settings: fresh.settings });
       resetPage(pageId);
       rebaseSettings();
