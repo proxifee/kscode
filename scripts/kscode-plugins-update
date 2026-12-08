@@ -1,0 +1,281 @@
+#!/usr/bin/env python3
+"""KsCode for INOVANET – brings the INOVANET plugins up to date from the dev server.
+
+    kscode-plugins-update [--notify]
+
+install-kscode.sh installs this as ~/.local/bin/kscode-plugins-update, runs it once and sets up the
+systemd user timer kscode-plugins-update.timer, which runs it 2 minutes after login and then every
+hour. Run it by hand to get a new version at once.
+
+The plugin folder holds one package per plugin, `<id>-<version>.oiplugin` (older versions go to
+its alt/ folder). For every package whose version differs from the copy in
+~/.local/share/kscode-plugins/<id>, this downloads it and replaces that copy's files in place, then
+links the copy into KsCode (plugins/links.json). KsCode watches the folders of linked plugins, so a
+running KsCode reloads the plugin at once and passes it on to its remote windows. Permissions
+granted before stay granted; one the new version adds shows as "Needs permission" in
+Settings › Plugins. A plugin KsCode links from another folder (a development checkout) is left alone.
+
+Environment:
+  KSCODE_PLUGINS_SSH  ssh host of the plugin folder (PHP-Entwicklung); empty: a folder on this PC
+  KSCODE_PLUGINS_DIR  the plugin folder (/home/inovanet/code-server/PHP/.kscode-plugins)
+  XDG_DATA_HOME       (~/.local/share)
+
+--notify shows a desktop notification for every plugin it updated (the timer passes it).
+Exit status: 0 up to date (or another run is busy), 1 a plugin failed, 2 the folder is not
+reachable (offline, no SSH access) – the timer counts that as success.
+"""
+
+import fcntl
+import json
+import os
+import re
+import shlex
+import shutil
+import subprocess
+import sys
+import tempfile
+import zipfile
+
+APP_ID = "de.inovanet.kscode"
+MANIFEST = "plugin.toml"
+SSH_OPTIONS = ["-o", "BatchMode=yes", "-o", "ConnectTimeout=8"]
+OFFLINE = 2
+# `<id>-<version>.oiplugin`: the version starts at the first `-<digits>.<digits>`, so ids with
+# dashes and pre-release versions (`0.8.0-beta.1`) both work.
+PACKAGE = re.compile(r"^(?P<id>.+?)-(?P<version>\d+\.\d+[^/]*)\.oiplugin$")
+
+
+class Offline(Exception):
+    """The plugin folder can't be read: no network, no SSH access, or it is gone."""
+
+
+class Config:
+    def __init__(self, env=os.environ):
+        self.ssh = env.get("KSCODE_PLUGINS_SSH", "PHP-Entwicklung")
+        self.folder = env.get("KSCODE_PLUGINS_DIR") or "/home/inovanet/code-server/PHP/.kscode-plugins"
+        data = env.get("XDG_DATA_HOME") or os.path.join(os.path.expanduser("~"), ".local", "share")
+        self.home = os.path.join(data, "kscode-plugins")
+        self.links = os.path.join(data, APP_ID, "plugins", "links.json")
+
+
+def version_key(version):
+    """Orders versions like semver: numbers numerically, a pre-release before its release."""
+    core, _, pre = version.split("+", 1)[0].partition("-")
+    numbers = [int(part) if part.isdigit() else 0 for part in core.split(".")]
+    return (numbers, 0 if pre else 1, pre)
+
+
+def manifest_fields(path):
+    """`id` and `version` of a plugin.toml (top-level keys only, before the first table)."""
+    fields = {}
+    try:
+        with open(path, encoding="utf-8") as f:
+            for line in f:
+                line = line.strip()
+                if line.startswith("["):
+                    break
+                m = re.match(r'(id|version)\s*=\s*"([^"]*)"', line)
+                if m:
+                    fields.setdefault(m.group(1), m.group(2))
+    except OSError:
+        pass
+    return fields
+
+
+def offered(cfg):
+    """Names of the packages in the plugin folder."""
+    if not cfg.ssh:
+        try:
+            return sorted(n for n in os.listdir(cfg.folder) if n.endswith(".oiplugin"))
+        except OSError as e:
+            raise Offline(f"{cfg.folder}: {e.strerror}")
+    script = "cd -- %s && for f in *.oiplugin; do [ -e \"$f\" ] && printf '%%s\\n' \"$f\"; done; true" % shlex.quote(
+        cfg.folder
+    )
+    r = subprocess.run(["ssh", *SSH_OPTIONS, cfg.ssh, script], capture_output=True, text=True)
+    if r.returncode == 255:
+        reason = (r.stderr.strip().splitlines() or ["ssh failed"])[-1]
+        raise Offline(f"{cfg.ssh} is not reachable ({reason})")
+    if r.returncode != 0:
+        raise Offline(f"{cfg.ssh}:{cfg.folder} is missing")
+    return sorted(line for line in r.stdout.splitlines() if line.strip())
+
+
+def newest(names):
+    """The newest package of each plugin: {id: (version, name)}."""
+    packages = {}
+    for name in names:
+        m = PACKAGE.match(name)
+        if not m:
+            print(f"!   {name}: not named <id>-<version>.oiplugin – skipped", file=sys.stderr)
+            continue
+        pid, version = m.group("id"), m.group("version")
+        if pid not in packages or version_key(version) > version_key(packages[pid][0]):
+            packages[pid] = (version, name)
+    return packages
+
+
+def fetch(cfg, name, dest):
+    if cfg.ssh:
+        subprocess.run(["scp", "-q", *SSH_OPTIONS, f"{cfg.ssh}:{cfg.folder}/{name}", dest], check=True)
+    else:
+        shutil.copyfile(os.path.join(cfg.folder, name), dest)
+
+
+def files_under(root):
+    found = set()
+    for dirpath, _dirs, files in os.walk(root):
+        for f in files:
+            found.add(os.path.relpath(os.path.join(dirpath, f), root))
+    return found
+
+
+def replace_in_place(new, target):
+    """Moves the files of `new` into `target` and removes the ones `new` lacks. `target` itself
+    stays: KsCode watches it, and a folder replaced as a whole would no longer be watched."""
+    new_files = files_under(new)
+    # The manifest last: KsCode reloads on every change, and reads the new manifest only with the
+    # files it names in place. A reload in between is followed by another one.
+    for rel in sorted(new_files, key=lambda r: (r == MANIFEST, r)):
+        dest = os.path.join(target, rel)
+        if os.path.isdir(dest) and not os.path.islink(dest):
+            shutil.rmtree(dest)
+        os.makedirs(os.path.dirname(dest), exist_ok=True)
+        os.replace(os.path.join(new, rel), dest)
+    for rel in files_under(target) - new_files:
+        os.remove(os.path.join(target, rel))
+    for dirpath, _dirs, _files in os.walk(target, topdown=False):
+        if dirpath != target and not os.listdir(dirpath):
+            os.rmdir(dirpath)
+
+
+def install(cfg, archive, pid, version):
+    """Unpacks `archive` next to the plugins and puts it in place as `<home>/<pid>`."""
+    staging = os.path.join(cfg.home, f".{pid}.new")
+    shutil.rmtree(staging, ignore_errors=True)
+    try:
+        with zipfile.ZipFile(archive) as z:
+            for entry in z.namelist():
+                if entry.startswith("/") or ".." in entry.replace("\\", "/").split("/"):
+                    raise ValueError(f"unsafe path in the package: {entry}")
+            z.extractall(staging)
+        fields = manifest_fields(os.path.join(staging, MANIFEST))
+        if fields.get("id") != pid or fields.get("version") != version:
+            found = f"{fields.get('id')} {fields.get('version')}"
+            raise ValueError(f"the package holds {found}, not {pid} {version}")
+        target = os.path.join(cfg.home, pid)
+        if os.path.isdir(target):
+            replace_in_place(staging, target)
+        else:
+            os.replace(staging, target)
+    finally:
+        shutil.rmtree(staging, ignore_errors=True)
+
+
+def read_links(cfg):
+    try:
+        with open(cfg.links, encoding="utf-8") as f:
+            data = json.load(f)
+    except (OSError, ValueError):
+        data = {}
+    if not isinstance(data, dict):
+        data = {}
+    paths = data.get("paths")
+    data["paths"] = [p for p in paths if isinstance(p, str)] if isinstance(paths, list) else []
+    return data
+
+
+def write_links(cfg, data):
+    os.makedirs(os.path.dirname(cfg.links), exist_ok=True)
+    fd, tmp = tempfile.mkstemp(dir=os.path.dirname(cfg.links), prefix=".links-", suffix=".json")
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        json.dump(data, f, indent=2)
+    os.replace(tmp, cfg.links)
+
+
+def linked_elsewhere(cfg, pid, paths):
+    """Whether KsCode links `pid` from a folder other than ours (a development checkout)."""
+    ours = os.path.realpath(os.path.join(cfg.home, pid))
+    return any(
+        os.path.realpath(p) != ours and manifest_fields(os.path.join(p, MANIFEST)).get("id") == pid for p in paths
+    )
+
+
+def notify(updated):
+    if not shutil.which("notify-send"):
+        return
+    body = ", ".join(f"{pid} {version}" for pid, _old, version in updated)
+    title = "KsCode plugin updated" if len(updated) == 1 else "KsCode plugins updated"
+    try:
+        # No desktop session (no notification service): quietly none.
+        subprocess.run(
+            ["notify-send", "-a", "KsCode", "-i", "kscode", title, body], timeout=10, check=False, capture_output=True
+        )
+    except (OSError, subprocess.SubprocessError):
+        pass
+
+
+def run(cfg, notify_desktop=False):
+    os.makedirs(cfg.home, exist_ok=True)
+    lock = open(os.path.join(cfg.home, ".update.lock"), "w")
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        print("Another plugin update is running.")
+        return 0
+
+    try:
+        packages = newest(offered(cfg))
+    except Offline as e:
+        print(f"!   {e} – plugins not checked.", file=sys.stderr)
+        return OFFLINE
+
+    links = read_links(cfg)
+    updated, current, failed, ours = [], [], [], []
+    with tempfile.TemporaryDirectory(prefix="kscode-plugins-") as tmp:
+        for pid, (version, name) in sorted(packages.items()):
+            target = os.path.join(cfg.home, pid)
+            if os.path.islink(target) or linked_elsewhere(cfg, pid, links["paths"]):
+                print(f"    {pid}: KsCode links it from a development folder – left alone")
+                continue
+            installed = manifest_fields(os.path.join(target, MANIFEST)).get("version")
+            if installed == version:
+                current.append(f"{pid} {version}")
+                ours.append(target)
+                continue
+            try:
+                archive = os.path.join(tmp, name)
+                fetch(cfg, name, archive)
+                install(cfg, archive, pid, version)
+            except (OSError, ValueError, zipfile.BadZipFile, subprocess.CalledProcessError) as e:
+                print(f"x   {pid} {version}: {e}", file=sys.stderr)
+                failed.append(pid)
+                if os.path.isdir(target):
+                    ours.append(target)
+                continue
+            print(f"    {pid} {version}" + (f" (was {installed})" if installed else " (new)"))
+            updated.append((pid, installed, version))
+            ours.append(target)
+
+    paths = [p for p in links["paths"] if os.path.isdir(p)]
+    paths += [p for p in ours if p not in paths]
+    if paths != links["paths"]:
+        links["paths"] = paths
+        write_links(cfg, links)
+
+    if current:
+        print("    up to date: " + ", ".join(current))
+    if updated and notify_desktop:
+        notify(updated)
+    return 1 if failed else 0
+
+
+def main(argv):
+    if any(a in ("-h", "--help") for a in argv):
+        print(__doc__.strip())
+        return 0
+    return run(Config(), notify_desktop="--notify" in argv)
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
