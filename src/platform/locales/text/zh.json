@@ -12951,5 +12951,9 @@
   "Succeeded": "成功",
   "Running: {time}": "运行中：{time}",
   "Executed at {time}": "执行于 {time}",
-  "Failed at {time}": "失败于 {time}"
+  "Failed at {time}": "失败于 {time}",
+  "Programs changed since you approved them": "程序在批准后已被更改",
+  "{name} may run {programs}, but they changed since you approved them (for example through a system update), so they are blocked. Approve them again?": "{name} 可以运行 {programs}，但这些程序在批准后已被更改（例如因系统更新），因此已被阻止。要重新批准吗？",
+  "Approve Again": "重新批准",
+  "Could not approve the programs again": "无法重新批准这些程序"
 }
