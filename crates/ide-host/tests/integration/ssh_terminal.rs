@@ -213,7 +213,7 @@ async fn direct_ssh_host_ops_work_without_an_open_project() {
     let tmp = tempfile::tempdir().unwrap();
     std::fs::create_dir_all(tmp.path().join("server/home/dev")).unwrap();
     let (host, _events) = host_with_ssh_box(tmp.path(), Arc::new(|cmd| (format!("ran: {cmd}\n"), 0))).await;
-    let conn = ide_ssh::FsConnection::Sftp { ssh: "box".into() };
+    let conn = ide_ssh::FsConnection::Sftp { ssh: "box".into(), server: String::new(), login: None };
 
     let root = ide_host::ops::deploy::remote_resolve_root(&host, conn.clone(), "~".into()).await.unwrap();
     assert_eq!(root, "/home/dev");
