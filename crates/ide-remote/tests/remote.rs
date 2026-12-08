@@ -21,6 +21,11 @@ async fn env() -> Env {
 
 /// `exec`: the server's command handler, given the folder that backs `/`.
 async fn env_with(exec: impl FnOnce(std::path::PathBuf) -> ide_ssh::testing::ExecFn) -> Env {
+    env_on(|root| async move { ide_ssh::testing::sshd(root.clone(), exec(root)).await }).await
+}
+
+/// `start`: starts the test server on the folder that backs `/`, returns its port.
+async fn env_on<F: std::future::Future<Output = u16>>(start: impl FnOnce(std::path::PathBuf) -> F) -> Env {
     let tmp = tempfile::tempdir().unwrap();
     let project = tmp.path().join("project");
     let server_root = tmp.path().join("server");
@@ -30,7 +35,7 @@ async fn env_with(exec: impl FnOnce(std::path::PathBuf) -> ide_ssh::testing::Exe
     std::fs::write(project.join("src/main.py"), "print('hi')\n").unwrap();
     std::fs::write(project.join("README.md"), "# demo\n").unwrap();
     std::fs::write(project.join(".git/HEAD"), "ref: refs/heads/main\n").unwrap();
-    let port = ide_ssh::testing::sshd(server_root.clone(), exec(server_root.clone())).await;
+    let port = start(server_root.clone()).await;
     let files = SshFiles { known_hosts: tmp.path().join("known_hosts"), config: None };
     let target = SshTarget {
         host: "127.0.0.1".into(),
@@ -444,8 +449,38 @@ fn find_printf(root: std::path::PathBuf, calls: Arc<std::sync::atomic::AtomicUsi
         if local.is_dir() {
             walk(&local, dir, &mut out);
         }
+        // `&& printf 'kscode-tree-end\000'`: the end mark of a `find` that ran to the end.
+        if cmd.contains("&& printf 'kscode-tree-end") {
+            out.push_str("kscode-tree-end\0");
+        }
         (out, 0)
     })
+}
+
+/// KsCode C23: an SFTP-only account (ProFTPD mod_sftp) refuses the one `find` yet closes with
+/// status 0; folders are then listed one by one, so downloads and Sync see the server's files.
+#[tokio::test]
+async fn an_sftp_only_host_is_listed_folder_by_folder() {
+    let env = env_on(ide_ssh::testing::sshd_sftp_only).await;
+    let server = server();
+    let settings = DeploymentSettings::default();
+    let map = Mappings::new(&server, &env.project, "/srv");
+    let exclude = Excludes::new(&settings, &server, "/srv");
+    std::fs::create_dir_all(env.server_root.join("srv/app/src/Resources/views")).unwrap();
+    std::fs::write(env.server_root.join("srv/app/src/Resources/views/base.twig"), "{# server #}\n").unwrap();
+    std::fs::write(env.server_root.join("srv/app/composer.json"), "{}\n").unwrap();
+    let fs = RemoteFs::new(env.session.sftp().await.unwrap()).with_shell(env.session.clone());
+    let d = Deployment { fs: &fs, map: &map, exclude: &exclude, preserve_time: true, cancel: CancellationToken::new() };
+
+    let entries = d.compare(&env.project).await.unwrap();
+    let status = |p: &str| entries.iter().find(|e| e.path == p).map(|e| e.status);
+    assert_eq!(status("src/Resources/views/base.twig"), Some(SyncStatus::RemoteOnly), "{entries:?}");
+    assert_eq!(status("composer.json"), Some(SyncStatus::RemoteOnly));
+    assert_eq!(status("src/main.py"), Some(SyncStatus::LocalOnly));
+
+    let report = d.download(&[env.project.join("src")], &mut no_progress()).await;
+    assert_eq!((report.files, report.errors.len()), (1, 0), "{report:?}");
+    assert_eq!(std::fs::read_to_string(env.project.join("src/Resources/views/base.twig")).unwrap(), "{# server #}\n");
 }
 
 #[tokio::test]

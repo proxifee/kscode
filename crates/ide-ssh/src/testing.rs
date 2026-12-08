@@ -25,11 +25,19 @@ type SpawnFn = Arc<dyn Fn(&str) -> Option<Command> + Send + Sync>;
 enum Exec {
     Reply(ExecFn),
     Process(SpawnFn),
+    /// An SFTP-only account as ProFTPD mod_sftp serves it: every command refused, the channel
+    /// then closed with exit status 0.
+    Refused,
 }
 
 /// Starts the server; returns its port. `root` backs SFTP.
 pub async fn sshd(root: PathBuf, exec: ExecFn) -> u16 {
     start(root, Exec::Reply(exec)).await
+}
+
+/// [`sshd`] for an SFTP-only account (KsCode C23): commands are refused, yet end with status 0.
+pub async fn sshd_sftp_only(root: PathBuf) -> u16 {
+    start(root, Exec::Refused).await
 }
 
 /// Serves stdio of an explicitly chosen command over an SSH exec channel.
@@ -121,6 +129,13 @@ impl server::Handler for Conn {
         // The client wraps every command for the login shell; tests see the script it runs.
         let raw = String::from_utf8_lossy(data);
         let command = crate::shell::posix_script(&raw).unwrap_or_else(|| raw.into_owned());
+        if matches!(self.exec, Exec::Refused) {
+            session.channel_failure(channel)?;
+            session.exit_status_request(channel, 0)?;
+            session.eof(channel)?;
+            session.close(channel)?;
+            return Ok(());
+        }
         let Exec::Reply(exec) = &self.exec else {
             let Exec::Process(spawn) = &self.exec else { unreachable!() };
             let Some(ch) = self.channels.lock().await.remove(&channel) else {

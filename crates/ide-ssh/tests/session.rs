@@ -68,6 +68,14 @@ impl server::Handler for Sshd {
         data: &[u8],
         session: &mut ServerSession,
     ) -> Result<(), Self::Error> {
+        // As ProFTPD mod_sftp answers an SFTP-only account: refused, then closed with status 0.
+        if data == b"sh -c 'sftp-only'" {
+            session.channel_failure(channel)?;
+            session.exit_status_request(channel, 0)?;
+            session.eof(channel)?;
+            session.close(channel)?;
+            return Ok(());
+        }
         session.channel_success(channel)?;
         session.data(channel, format!("ran: {}", String::from_utf8_lossy(data)).into_bytes())?;
         session.extended_data(channel, 1, b"oops".to_vec())?;
@@ -376,6 +384,21 @@ async fn runs_commands_and_streams_processes() {
         .unwrap();
     assert_eq!(process.wait().await, Some(3));
     assert_eq!(*seen.lock(), ("ran: sh -c 'python3 main.py'".to_owned(), "oops".to_owned()));
+}
+
+/// KsCode C23: a host that refuses commands but closes the channel with status 0 (ProFTPD
+/// mod_sftp) makes `exec` fail, not succeed with no output.
+#[tokio::test]
+async fn a_refused_command_fails_even_with_exit_status_0() {
+    let env = env().await;
+    let session = env.connect_trusted(&env.target(SshAuth::Password), Some("secret")).await.ok().unwrap();
+    let err = tokio::time::timeout(std::time::Duration::from_secs(10), session.exec("sftp-only", None))
+        .await
+        .expect("a refused command must return")
+        .unwrap_err();
+    assert!(err.message.contains("does not run commands"), "{err:?}");
+    // The connection still runs commands the server accepts.
+    assert_eq!(session.exec("uname -a", None).await.unwrap().code, Some(3));
 }
 
 #[tokio::test]
