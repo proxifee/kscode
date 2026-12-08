@@ -290,6 +290,7 @@ impl Session {
         }
         channel.eof().await.map_err(|e| self.failed(e))?;
         let mut out = ExecOutput::default();
+        let mut refused = false;
         loop {
             // After the exit status, output still in flight is read until the channel goes quiet: a
             // background child that inherited stdout keeps the channel open past the exit (as in `spawn`).
@@ -301,12 +302,19 @@ impl Session {
                 Some(ChannelMsg::Data { data }) => out.stdout.extend_from_slice(&data),
                 Some(ChannelMsg::ExtendedData { data, ext: 1 }) => out.stderr.extend_from_slice(&data),
                 Some(ChannelMsg::ExitStatus { exit_status }) => out.code = Some(exit_status),
+                // KsCode C23: the server refused the exec request.
+                Some(ChannelMsg::Failure) => refused = true,
                 Some(_) => {}
                 None => break,
             }
         }
         // Closed here, the channel doesn't stay open on the server for that child.
         let _ = channel.close().await;
+        // An SFTP-only host (ProFTPD mod_sftp) refuses the command and still closes the channel with
+        // exit status 0: without this, an empty "success" (a `find` that found nothing).
+        if refused {
+            return Err(io(format!("{} does not run commands (an SFTP-only account)", self.label)));
+        }
         Ok(out)
     }
 
