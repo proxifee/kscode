@@ -17,8 +17,10 @@ const mocks = vi.hoisted(() => ({
   close: vi.fn(),
   title: vi.fn(),
   emit: vi.fn(async () => {}),
+  restoreRemote: vi.fn(async () => null),
   closeRequested: null as null | ((event: { preventDefault(): void }) => Promise<void>),
 }));
+vi.mock("@/platform/remote", () => ({ restoreRemote: mocks.restoreRemote }));
 vi.mock("@tauri-apps/api/webviewWindow", () => ({
   getCurrentWebviewWindow: () => ({
     label: "deployment-project-2",
@@ -77,6 +79,28 @@ it("loads the parent project before comparing the launched server and local sele
     expect(mocks.open).toHaveBeenCalledWith(expect.objectContaining({ id: "s2" }), ["/second/a.php"]),
   );
   expect(useProject.getState().project).toBe(project);
+});
+
+// KsCode C21: a remote window's project is on the server; without its session the desktop
+// answered projectCurrent with no project ("The project is no longer open").
+it("restores the parent's remote session before it asks for the project", async () => {
+  const server = { ...DEFAULT_DEPLOYMENT_SERVER, id: "s2", name: "Remote server" };
+  const project = { root: "/mnt/remote", settings: { deployment: { servers: [server] } } };
+  const order: string[] = [];
+  mocks.restoreRemote.mockImplementation(async () => {
+    order.push("restoreRemote");
+    return null;
+  });
+  mocks.project.mockImplementation(async () => {
+    order.push("projectCurrent");
+    return project;
+  });
+  mocks.launch.mockResolvedValueOnce({ deployment: { server: "s2", paths: ["/mnt/remote/a.php"] } });
+  mocks.open.mockImplementation(async () => useDeployment.setState({ sync: { server: "s2" } as never }));
+  stop = activateDeploymentWindow("project-2");
+  await vi.waitFor(() => expect(mocks.open).toHaveBeenCalled());
+  expect(order.slice(0, 2)).toEqual(["restoreRemote", "projectCurrent"]);
+  expect(mocks.error).not.toHaveBeenCalled();
 });
 
 it("keeps the window and unsaved local edits when closing is cancelled or saving fails", async () => {

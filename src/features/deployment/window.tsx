@@ -9,6 +9,7 @@ import { activateEmbeddedDocuments } from "@/editor/core/embeddedDocuments";
 import { AUX_CLOSED, type AuxCloseResult } from "@/platform/auxWindow";
 import { commands, type SyncStep } from "@/platform/ipc";
 import { useProject } from "@/platform/project";
+import { restoreRemote } from "@/platform/remote";
 import { workflowSettings } from "@/platform/workflowSettings";
 import { isImeKey } from "@/platform/ime";
 import { useApplyTheme } from "@/workbench/theme";
@@ -76,6 +77,10 @@ export function activateDeploymentWindow(parent: string): () => void {
     queue = queue
       .then(async () => {
         if (disposed || closing) return;
+        // KsCode C21: in a remote window the project lives on the server. Without the window's
+        // remote session, projectCurrent asked the desktop and found no project ("The project is
+        // no longer open"), as the diff and comparison windows do it.
+        await restoreRemote();
         const pending = await commands.windowTakeLaunch();
         if (!pending?.deployment) return;
         if (useDeployment.getState().sync?.running) {
