@@ -8,16 +8,21 @@
 #      checks it against the checksum GitHub publishes for the file
 #   2. installs it as ~/.local/bin/kscode with a start menu entry and icon
 #   3. first install only: takes over OpenIDEA's settings (SSH connections, keymap, theme …)
-#   4. INOVANET plugins: links the plugin packages from the dev server (KSCODE_PLUGINS_SSH)
+#   4. INOVANET plugins: installs kscode-plugins-update, which links the plugin packages from the
+#      dev server (KSCODE_PLUGINS_SSH), runs it, and sets up a systemd user timer that runs it
+#      hourly, so new plugin versions arrive by themselves
 # KsCode then updates itself (signed releases of the same repository).
 #
-# Options (environment): KSCODE_REPO (proxifee/kscode), KSCODE_BIN_DIR (~/.local/bin),
+# Options (environment): KSCODE_REPO (proxifee/kscode), KSCODE_BRANCH (kscode: where
+# kscode-plugins-update comes from), KSCODE_BIN_DIR (~/.local/bin),
 # KSCODE_PLUGINS_SSH (PHP-Entwicklung; empty: skip plugins),
-# KSCODE_PLUGINS_DIR (/home/inovanet/code-server/PHP/.kscode-plugins), KSCODE_SKIP_SETTINGS=1.
+# KSCODE_PLUGINS_DIR (/home/inovanet/code-server/PHP/.kscode-plugins), KSCODE_SKIP_SETTINGS=1,
+# KSCODE_NO_TIMER=1 (no hourly plugin updates).
 
 set -euo pipefail
 
 REPO="${KSCODE_REPO:-proxifee/kscode}"
+BRANCH="${KSCODE_BRANCH:-kscode}"
 BIN_DIR="${KSCODE_BIN_DIR:-$HOME/.local/bin}"
 DATA_HOME="${XDG_DATA_HOME:-$HOME/.local/share}"
 CONFIG_HOME="${XDG_CONFIG_HOME:-$HOME/.config}"
@@ -112,40 +117,64 @@ if [ "${KSCODE_SKIP_SETTINGS:-}" != 1 ] && [ ! -e "$target_config" ] && [ -d "$s
   say "Took over OpenIDEA's settings ($source_config)"
 fi
 
-# INOVANET plugins: unpacked into ~/.local/share/kscode-plugins and linked into KsCode
+# INOVANET plugins: kscode-plugins-update unpacks them into ~/.local/share/kscode-plugins and links
+# them into KsCode; the timer runs it hourly, and a running KsCode reloads a plugin it updated
 if [ -n "$PLUGINS_SSH" ]; then
-  plugin_home="$DATA_HOME/kscode-plugins"
-  if ssh -o BatchMode=yes -o ConnectTimeout=8 "$PLUGINS_SSH" "ls $PLUGINS_DIR/*.oiplugin" >"$tmp/plugins.txt" 2>/dev/null; then
-    mkdir -p "$plugin_home" "$DATA_HOME/$APP_ID/plugins"
-    while read -r remote; do
-      [ -n "$remote" ] || continue
-      name="$(basename "$remote" .oiplugin)"
-      scp -q -o BatchMode=yes "$PLUGINS_SSH:$remote" "$tmp/$name.oiplugin"
-      rm -rf "${plugin_home:?}/$name.tmp"
-      python3 -c 'import sys, zipfile; zipfile.ZipFile(sys.argv[1]).extractall(sys.argv[2])' "$tmp/$name.oiplugin" "$plugin_home/$name.tmp"
-      id="${name%-*}"                     # <id>-<version>
-      rm -rf "${plugin_home:?}/$id"
-      mv "$plugin_home/$name.tmp" "$plugin_home/$id"
-      echo "$plugin_home/$id"
-    done <"$tmp/plugins.txt" >"$tmp/linked.txt"
-    python3 - "$DATA_HOME/$APP_ID/plugins/links.json" "$tmp/linked.txt" <<'PY'
-import json, os, sys
-path, linked = sys.argv[1], [l.strip() for l in open(sys.argv[2]) if l.strip()]
-try:
-    data = json.load(open(path))
-except (OSError, ValueError):
-    data = {}
-paths = [p for p in data.get("paths", []) if os.path.isdir(p)]
-for p in linked:
-    if p not in paths:
-        paths.append(p)
-data["paths"] = paths
-json.dump(data, open(path, "w"), indent=2)
-print("\n".join(f"    {os.path.basename(p)}" for p in linked))
-PY
-    say "INOVANET plugins linked – KsCode asks once for their permissions (Settings › Plugins)"
+  updater="$BIN_DIR/kscode-plugins-update"
+  # next to this script when run from a checkout, else from the branch the script comes from
+  here="${BASH_SOURCE[0]:-}"
+  if [ -n "$here" ] && [ -f "$here" ] && [ -f "$(dirname -- "$here")/kscode-plugins-update" ]; then
+    cp "$(dirname -- "$here")/kscode-plugins-update" "$tmp/kscode-plugins-update"
   else
-    warn "No INOVANET plugins from $PLUGINS_SSH:$PLUGINS_DIR (no SSH access or folder empty) – skipped."
+    curl -fsSL -o "$tmp/kscode-plugins-update" "https://raw.githubusercontent.com/$REPO/$BRANCH/scripts/kscode-plugins-update" ||
+      die "kscode-plugins-update not downloaded from $REPO ($BRANCH)."
+  fi
+  install -m 0755 "$tmp/kscode-plugins-update" "$updater"
+
+  status=0
+  KSCODE_PLUGINS_SSH="$PLUGINS_SSH" KSCODE_PLUGINS_DIR="$PLUGINS_DIR" XDG_DATA_HOME="$DATA_HOME" "$updater" || status=$?
+  case "$status" in
+    0) say "INOVANET plugins linked – KsCode asks once for their permissions (Settings › Plugins)" ;;
+    2) warn "No INOVANET plugins from $PLUGINS_SSH:$PLUGINS_DIR (no SSH access or folder missing) – skipped." ;;
+    *) warn "Not every INOVANET plugin was installed (see above)." ;;
+  esac
+
+  # hourly updates: a systemd user timer (2 minutes after login, then every hour)
+  if [ "${KSCODE_NO_TIMER:-}" = 1 ]; then
+    :
+  elif command -v systemctl >/dev/null && systemctl --user show-environment >/dev/null 2>&1; then
+    unit_dir="$CONFIG_HOME/systemd/user"
+    mkdir -p "$unit_dir"
+    cat >"$unit_dir/kscode-plugins-update.service" <<EOF
+[Unit]
+Description=KsCode: update the INOVANET plugins from $PLUGINS_SSH
+
+[Service]
+Type=oneshot
+Environment="KSCODE_PLUGINS_SSH=$PLUGINS_SSH" "KSCODE_PLUGINS_DIR=$PLUGINS_DIR" "XDG_DATA_HOME=$DATA_HOME"
+ExecStart="$updater" --notify
+# 2: the dev server is not reachable (offline) – the next run tries again
+SuccessExitStatus=2
+EOF
+    cat >"$unit_dir/kscode-plugins-update.timer" <<'EOF'
+[Unit]
+Description=KsCode: update the INOVANET plugins every hour
+
+[Timer]
+OnStartupSec=2min
+OnUnitActiveSec=1h
+RandomizedDelaySec=5min
+
+[Install]
+WantedBy=timers.target
+EOF
+    if systemctl --user daemon-reload && systemctl --user enable --now kscode-plugins-update.timer >/dev/null 2>&1; then
+      say "Plugin updates: every hour by themselves (kscode-plugins-update.timer); at once: kscode-plugins-update"
+    else
+      warn "The hourly plugin update timer could not be started – run kscode-plugins-update for new plugin versions."
+    fi
+  else
+    warn "No systemd user session – run kscode-plugins-update for new plugin versions."
   fi
 fi
 

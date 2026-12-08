@@ -77,14 +77,21 @@ curl -fsSL https://raw.githubusercontent.com/proxifee/kscode/kscode/scripts/inst
 
 `scripts/install-kscode.sh` downloads the latest release's AppImage (checked against GitHub's checksum),
 installs `~/.local/bin/kscode` with a start menu entry and icon, takes over OpenIDEA's settings on the
-first install, and links the INOVANET plugins from the dev server (`PHP-Entwicklung:/home/inovanet/code-server/PHP/.kscode-plugins/*.oiplugin`).
+first install, and links the INOVANET plugins from the dev server (`PHP-Entwicklung:/home/inovanet/code-server/PHP/.kscode-plugins/*.oiplugin`)
+with `~/.local/bin/kscode-plugins-update` (`scripts/kscode-plugins-update`), which a systemd user timer
+(`kscode-plugins-update.timer`) then runs 2 minutes after login and every hour.
 Needs FUSE 2 for AppImages (`sudo pacman -S fuse2` / `sudo apt install libfuse2t64`). Running it again
-reinstalls and refreshes the plugins.
+reinstalls KsCode and refreshes the plugins.
 
 - **Updates**: KsCode updates itself from this repository's releases (at start and every 4 hours).
 - **Remote projects**: KsCode installs its server on the host (e.g. 192.168.1.190) when connecting.
-- **Plugins**: new plugin version → `openidea-plugin pack <dir> --out <id>-<version>.oiplugin`, put it in
-  the folder above (remove the old one), run the install script again. KsCode asks once for the
-  plugins' permissions.
+- **Plugins**: new plugin version → `openidea-plugin pack <dir> --out <id>-<version>.oiplugin` (the
+  deploy plugin: `tools/publish.sh`), put it in the folder above and move the old one to `alt/`.
+  Every PC picks it up within the hour (at once: `kscode-plugins-update`): it replaces the files of
+  `~/.local/share/kscode-plugins/<id>` in place, and a running KsCode reloads the plugin and passes it
+  on to its remote windows. Granted permissions stay; KsCode asks only for ones a version adds. The
+  folder decides: an older version put back there rolls back. A new plugin shows once a window
+  reloads its plugin list (Settings › Plugins, a new window, a restart). Logs:
+  `journalctl --user -u kscode-plugins-update`.
 - Ubuntu/Debian alternative: the release's `.deb` (`sudo apt install ./KsCode_<version>_amd64.deb`).
 - OpenIDEA (e.g. AUR `openidea-bin`) can stay installed next to KsCode: own app id, own settings.
