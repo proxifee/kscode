@@ -264,10 +264,15 @@ export async function syncWithLocal(server: DeploymentServerValid, path: string)
  *  the project root, preselected), without the server path above them. */
 export async function downloadTo(targetLike: RemoteHostLike, entries: RemoteEntry[]) {
   if (!entries.length) return;
+  // KsCode C23: without a Project view selection, the folder the mappings give the entries'
+  // parent, before the project root. In an INOVANET workspace the root holds only the
+  // `_<id>` folders, so a download there landed outside every mapping (Miller, 08.12.26).
+  const id = toRemoteHostTarget(targetLike).id;
+  const mapped = localPathForRemote(remoteParent(entries[0]!.path), tree(id).mappings);
   const target = await choosePath({
     directory: true,
     title: tx("Download to"),
-    defaultPath: (await defaultDownloadFolder()) ?? undefined,
+    defaultPath: (await defaultDownloadFolder(mapped)) ?? undefined,
   });
   if (typeof target !== "string") return;
   await downloadRemoteInto(
@@ -277,13 +282,14 @@ export async function downloadTo(targetLike: RemoteHostLike, entries: RemoteEntr
   );
 }
 
-async function defaultDownloadFolder(): Promise<string | null> {
+async function defaultDownloadFolder(mapped: string | null): Promise<string | null> {
   const selected = projectViewSelection()[0];
   if (selected) {
     const kind = await call(commands.fsEntryKind(selected)).catch(() => null);
     if (kind === "dir") return selected;
     if (kind === "file") return selected.replace(/[\\/][^\\/]*$/, "");
   }
+  if (mapped && (await call(commands.fsEntryKind(mapped)).catch(() => null)) === "dir") return mapped;
   return useProject.getState().project?.root ?? null;
 }
 

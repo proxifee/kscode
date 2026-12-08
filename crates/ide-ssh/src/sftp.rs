@@ -310,12 +310,23 @@ fn tree_command(dir: &str, prune: &[String]) -> String {
         cmd.push_str(&format!("\\( {} \\) -prune -o ", names.join(" -o ")));
     }
     cmd.push_str("\\( -type f -o -type l \\) -printf '%y\\t%s\\t%T@\\t%p\\0'");
+    // KsCode C23: the end mark proves `find` ran to the end. A host that only serves SFTP
+    // (ProFTPD mod_sftp, OpenSSH `ForceCommand internal-sftp`) answers with nothing and exit
+    // status 0, which read as an empty folder: downloads and Sync found no remote files.
+    cmd.push_str(&format!(" && printf '{TREE_END}\\000'"));
     cmd
 }
 
+/// The last record of a complete [`tree_command`] output.
+const TREE_END: &str = "kscode-tree-end";
+
 fn parse_tree(out: &[u8]) -> Option<Vec<RemoteEntry>> {
+    let mut records: Vec<&[u8]> = out.split(|&b| b == 0).filter(|r| !r.is_empty()).collect();
+    if records.pop() != Some(TREE_END.as_bytes()) {
+        return None;
+    }
     let mut entries = Vec::new();
-    for record in out.split(|&b| b == 0).filter(|r| !r.is_empty()) {
+    for record in records {
         let record = std::str::from_utf8(record).ok()?;
         let mut fields = record.splitn(4, '\t');
         let (kind, size, mtime, path) = (fields.next()?, fields.next()?, fields.next()?, fields.next()?);
@@ -342,9 +353,9 @@ mod tests {
         assert_eq!(
             tree_command("/srv/my app", &[".git".into(), "*.pyc".into()]),
             "LC_ALL=C find '/srv/my app' -mindepth 1 \\( -name .git -o -name '*.pyc' \\) -prune -o \
-             \\( -type f -o -type l \\) -printf '%y\\t%s\\t%T@\\t%p\\0'"
+             \\( -type f -o -type l \\) -printf '%y\\t%s\\t%T@\\t%p\\0' && printf 'kscode-tree-end\\000'"
         );
-        let out = b"f\t12\t1700000000.5000000000\t/srv/a b\ttab.txt\0l\t7\t1700000001.0\t/srv/link\0";
+        let out = b"f\t12\t1700000000.5000000000\t/srv/a b\ttab.txt\0l\t7\t1700000001.0\t/srv/link\0kscode-tree-end\0";
         let entries = parse_tree(out).unwrap();
         assert_eq!(entries.len(), 2);
         assert_eq!(
@@ -352,8 +363,13 @@ mod tests {
             ("/srv/a b\ttab.txt", "a b\ttab.txt", 12, Some(1_700_000_000))
         );
         assert!(entries[1].is_symlink && !entries[1].is_dir);
-        assert!(parse_tree(b"").unwrap().is_empty());
-        // Not `find -printf` output (BusyBox, an error message): list folder by folder instead.
+        // An empty folder still ends with the mark.
+        assert!(parse_tree(b"kscode-tree-end\0").unwrap().is_empty());
+        // Nothing at all is no listing: an SFTP-only host ran no `find` (KsCode C23).
+        assert!(parse_tree(b"").is_none());
+        // Cut short (no mark), or not `find -printf` output (BusyBox, an error message): list folder
+        // by folder instead.
+        assert!(parse_tree(b"f\t12\t1700000000.5\t/srv/a\0").is_none());
         assert!(parse_tree(b"find: unrecognized: -printf\n").is_none());
     }
 

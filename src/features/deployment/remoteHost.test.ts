@@ -11,7 +11,7 @@ import {
   syncWithLocal,
   uploadLocalInto,
 } from "./remoteHost";
-import { useDeployment } from "./store";
+import { EMPTY_TREE, useDeployment } from "./store";
 
 const ipc = vi.hoisted(() => ({
   root: vi.fn(),
@@ -246,6 +246,28 @@ it("Download to… preselects the Project view folder and downloads by remote ba
   await downloadTo(server, [entry]);
   expect(ipc.openDialog).toHaveBeenLastCalledWith(expect.objectContaining({ defaultPath: "/project/src" }));
   expect(ipc.downloadInto).toHaveBeenLastCalledWith(server, [entry.path], "/chosen");
+});
+
+it("Download to… without a Project view selection preselects the folder the mappings give (KsCode C23)", async () => {
+  const server = { ...DEFAULT_DEPLOYMENT_SERVER, id: "staging", sshConfig: "ssh", rootPath: "/" };
+  const mappings = [{ local: "/project/_1001", deployment: "/public_html/staging-shopware" }];
+  useDeployment.setState({ trees: { staging: { ...EMPTY_TREE, root: "/", mappings } } });
+  const theme = "/public_html/staging-shopware/custom/plugins/MillerTheme";
+  const entry = { ...existingFile, path: `${theme}/src/Resources`, name: "Resources", isDir: true };
+  ipc.selection.mockReturnValue([]);
+
+  await downloadTo(server, [entry]);
+  expect(ipc.fsEntryKind).toHaveBeenCalledWith("/project/_1001/custom/plugins/MillerTheme/src");
+  expect(ipc.openDialog).toHaveBeenLastCalledWith(
+    expect.objectContaining({ defaultPath: "/project/_1001/custom/plugins/MillerTheme/src" }),
+  );
+
+  // Not there locally yet, or outside every mapping: the project root, as before.
+  ipc.fsEntryKind.mockResolvedValueOnce({ status: "error", error: { kind: "notFound", message: "missing" } });
+  await downloadTo(server, [entry]);
+  expect(ipc.openDialog).toHaveBeenLastCalledWith(expect.objectContaining({ defaultPath: "/project" }));
+  await downloadTo(server, [{ ...entry, path: "/elsewhere/Resources" }]);
+  expect(ipc.openDialog).toHaveBeenLastCalledWith(expect.objectContaining({ defaultPath: "/project" }));
 });
 
 it("Sync with Local… compares the selected remote path with the local path its mapping gives", async () => {
