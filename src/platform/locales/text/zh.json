@@ -13221,5 +13221,9 @@
   "Could not push {target}": "无法推送 {target}",
   "Go to Related Rows": "转到相关行",
   "Referenced Rows": "被引用的行",
-  "Referencing Rows": "引用此行的行"
+  "Referencing Rows": "引用此行的行",
+  "Programs changed since you approved them": "程序在批准后已被更改",
+  "{name} may run {programs}, but they changed since you approved them (for example through a system update), so they are blocked. Approve them again?": "{name} 可以运行 {programs}，但这些程序在批准后已被更改（例如因系统更新），因此已被阻止。要重新批准吗？",
+  "Approve Again": "重新批准",
+  "Could not approve the programs again": "无法重新批准这些程序"
 }
