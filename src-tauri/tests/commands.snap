@@ -657,7 +657,7 @@ plugin_unlink                                trusted            desktop      bin
 plugin_unpack_package                        always             desktop      bindings async
 plugin_view_badges                           trusted            project_host bindings sync
 plugin_view_event                            outside_restricted project_host bindings async
-plugin_view_render                           trusted            project_host bindings async
+plugin_view_render                           outside_restricted project_host bindings async
 plugin_web_page                              outside_restricted desktop      bindings sync
 plugin_web_pty_spawn                         trusted            desktop      bindings async
 plugin_web_read_file                         trusted            desktop      bindings async
