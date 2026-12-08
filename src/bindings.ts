@@ -1949,7 +1949,8 @@ export const commands = {
 } | null) => typedError<null, IdeError>(__TAURI_INVOKE("plugin_view_event", { pluginId, view, event, doc, editor })),
 	/**
 	 *  Content of a plugin view (`doc`: the document of a custom editor; `editor`: for
-	 *  a tool window, the window's active editor, as commands get it).
+	 *  a tool window, the window's active editor, as commands get it). KsCode: allowed without a
+	 *  project (a Welcome screen page, `location = "welcome"`); a project still has to be trusted.
 	 */
 	pluginViewRender: (pluginId: string, view: string, viewport: {
 	firstRow: number,
@@ -12040,13 +12041,33 @@ export type IncomingRemoteError = {
 	error: IdeError,
 };
 
+/**
+ *  Read from `languages/<id>.toml` as `tab-size`/`insert-spaces`, written camelCase for the UI.
+ *  The camelCase names are read too: a remote window's server gets plugin languages from the
+ *  desktop as JSON, written by this type (`missing field tab-size` otherwise).
+ */
 export type IndentConfig = IndentConfig_Serialize | IndentConfig_Deserialize;
 
+/**
+ *  Read from `languages/<id>.toml` as `tab-size`/`insert-spaces`, written camelCase for the UI.
+ *  The camelCase names are read too: a remote window's server gets plugin languages from the
+ *  desktop as JSON, written by this type (`missing field tab-size` otherwise).
+ */
 export type IndentConfig_Deserialize = {
 	"tab-size": number,
+} | {
+	tabSize: number,
+} & {
 	"insert-spaces": boolean,
+} | {
+	insertSpaces: boolean,
 };
 
+/**
+ *  Read from `languages/<id>.toml` as `tab-size`/`insert-spaces`, written camelCase for the UI.
+ *  The camelCase names are read too: a remote window's server gets plugin languages from the
+ *  desktop as JSON, written by this type (`missing field tab-size` otherwise).
+ */
 export type IndentConfig_Serialize = {
 	tabSize: number,
 	insertSpaces: boolean,
@@ -15157,6 +15178,11 @@ actions: NotificationAction[] }) & { arg?: never; args?: never; asText?: never; 
  *  after migrating from 0.1): show its consent dialog.
  */
 ({ type: "consentRequested"; pluginId: string; capabilities: CapabilityInfo[] }) & { actions?: never; arg?: never; args?: never; asText?: never; badge?: never; body?: never; cancellable?: never; catalog?: never; chain?: never; channel?: never; column?: never; connection?: never; cwd?: never; diff?: never; directory?: never; done?: never; fileName?: never; focus?: never; id?: never; item?: never; key?: never; level?: never; line?: never; log?: never; message?: never; newWindow?: never; page?: never; path?: never; permissions?: never; program?: never; prompt?: never; promptId?: never; ranges?: never; reply?: never; request?: never; requestId?: never; reveal?: never; root?: never; rules?: never; schema?: never; selection?: never; sets?: never; sourceId?: never; sql?: never; table?: never; taskId?: never; text?: never; theme?: never; title?: never; total?: never; updates?: never; url?: never; value?: never; view?: never; viewId?: never } | 
+/**
+ *  KsCode C22: `process:` capabilities whose approved programs changed since (a system update
+ *  replaced them), so the plugin may not run them: ask whether to approve them again.
+ */
+({ type: "programsChanged"; pluginId: string; capabilities: string[] }) & { actions?: never; arg?: never; args?: never; asText?: never; badge?: never; body?: never; cancellable?: never; catalog?: never; chain?: never; channel?: never; column?: never; connection?: never; cwd?: never; diff?: never; directory?: never; done?: never; fileName?: never; focus?: never; id?: never; item?: never; key?: never; level?: never; line?: never; log?: never; message?: never; newWindow?: never; page?: never; path?: never; permissions?: never; program?: never; prompt?: never; promptId?: never; ranges?: never; reply?: never; request?: never; requestId?: never; reveal?: never; root?: never; rules?: never; schema?: never; selection?: never; sets?: never; sourceId?: never; sql?: never; table?: never; taskId?: never; text?: never; theme?: never; title?: never; total?: never; updates?: never; url?: never; value?: never; view?: never; viewId?: never } | 
 /**  A view (or the custom editors) of a plugin must be rendered again. */
 ({ type: "viewChanged"; pluginId: string; view: string }) & { actions?: never; arg?: never; args?: never; asText?: never; badge?: never; body?: never; cancellable?: never; capabilities?: never; catalog?: never; chain?: never; channel?: never; column?: never; connection?: never; cwd?: never; diff?: never; directory?: never; done?: never; fileName?: never; focus?: never; id?: never; item?: never; key?: never; level?: never; line?: never; log?: never; message?: never; newWindow?: never; page?: never; path?: never; permissions?: never; program?: never; prompt?: never; promptId?: never; ranges?: never; reply?: never; request?: never; requestId?: never; reveal?: never; root?: never; rules?: never; schema?: never; selection?: never; sets?: never; sourceId?: never; sql?: never; table?: never; taskId?: never; text?: never; theme?: never; title?: never; total?: never; updates?: never; url?: never; value?: never; viewId?: never } | ({ type: "projectViewRefresh"; pluginId: string; viewId: string; directory: IpcPath | null }) & { actions?: never; arg?: never; args?: never; asText?: never; badge?: never; body?: never; cancellable?: never; capabilities?: never; catalog?: never; chain?: never; channel?: never; column?: never; connection?: never; cwd?: never; diff?: never; done?: never; fileName?: never; focus?: never; id?: never; item?: never; key?: never; level?: never; line?: never; log?: never; message?: never; newWindow?: never; page?: never; path?: never; permissions?: never; program?: never; prompt?: never; promptId?: never; ranges?: never; reply?: never; request?: never; requestId?: never; reveal?: never; root?: never; rules?: never; schema?: never; selection?: never; sets?: never; sourceId?: never; sql?: never; table?: never; taskId?: never; text?: never; theme?: never; title?: never; total?: never; updates?: never; url?: never; value?: never; view?: never } | ({ type: "projectViewSelect"; pluginId: string; viewId: string; path: IpcPath; focus: boolean }) & { actions?: never; arg?: never; args?: never; asText?: never; badge?: never; body?: never; cancellable?: never; capabilities?: never; catalog?: never; chain?: never; channel?: never; column?: never; connection?: never; cwd?: never; diff?: never; directory?: never; done?: never; fileName?: never; id?: never; item?: never; key?: never; level?: never; line?: never; log?: never; message?: never; newWindow?: never; page?: never; permissions?: never; program?: never; prompt?: never; promptId?: never; ranges?: never; reply?: never; request?: never; requestId?: never; reveal?: never; root?: never; rules?: never; schema?: never; selection?: never; sets?: never; sourceId?: never; sql?: never; table?: never; taskId?: never; text?: never; theme?: never; title?: never; total?: never; updates?: never; url?: never; value?: never; view?: never } | 
 /**  For the script of a view's `html` body. */
@@ -15285,6 +15311,11 @@ actions: NotificationAction[] }) & { arg?: never; args?: never; asText?: never; 
  *  after migrating from 0.1): show its consent dialog.
  */
 ({ type: "consentRequested"; pluginId: string; capabilities: CapabilityInfo[] }) & { actions?: never; arg?: never; args?: never; asText?: never; badge?: never; body?: never; cancellable?: never; catalog?: never; chain?: never; channel?: never; column?: never; connection?: never; cwd?: never; diff?: never; directory?: never; done?: never; fileName?: never; focus?: never; id?: never; item?: never; key?: never; level?: never; line?: never; log?: never; message?: never; newWindow?: never; page?: never; path?: never; permissions?: never; program?: never; prompt?: never; promptId?: never; ranges?: never; reply?: never; request?: never; requestId?: never; reveal?: never; root?: never; rules?: never; schema?: never; selection?: never; sets?: never; sourceId?: never; sql?: never; table?: never; taskId?: never; text?: never; theme?: never; title?: never; total?: never; updates?: never; url?: never; value?: never; view?: never; viewId?: never } | 
+/**
+ *  KsCode C22: `process:` capabilities whose approved programs changed since (a system update
+ *  replaced them), so the plugin may not run them: ask whether to approve them again.
+ */
+({ type: "programsChanged"; pluginId: string; capabilities: string[] }) & { actions?: never; arg?: never; args?: never; asText?: never; badge?: never; body?: never; cancellable?: never; catalog?: never; chain?: never; channel?: never; column?: never; connection?: never; cwd?: never; diff?: never; directory?: never; done?: never; fileName?: never; focus?: never; id?: never; item?: never; key?: never; level?: never; line?: never; log?: never; message?: never; newWindow?: never; page?: never; path?: never; permissions?: never; program?: never; prompt?: never; promptId?: never; ranges?: never; reply?: never; request?: never; requestId?: never; reveal?: never; root?: never; rules?: never; schema?: never; selection?: never; sets?: never; sourceId?: never; sql?: never; table?: never; taskId?: never; text?: never; theme?: never; title?: never; total?: never; updates?: never; url?: never; value?: never; view?: never; viewId?: never } | 
 /**  A view (or the custom editors) of a plugin must be rendered again. */
 ({ type: "viewChanged"; pluginId: string; view: string }) & { actions?: never; arg?: never; args?: never; asText?: never; badge?: never; body?: never; cancellable?: never; capabilities?: never; catalog?: never; chain?: never; channel?: never; column?: never; connection?: never; cwd?: never; diff?: never; directory?: never; done?: never; fileName?: never; focus?: never; id?: never; item?: never; key?: never; level?: never; line?: never; log?: never; message?: never; newWindow?: never; page?: never; path?: never; permissions?: never; program?: never; prompt?: never; promptId?: never; ranges?: never; reply?: never; request?: never; requestId?: never; reveal?: never; root?: never; rules?: never; schema?: never; selection?: never; sets?: never; sourceId?: never; sql?: never; table?: never; taskId?: never; text?: never; theme?: never; title?: never; total?: never; updates?: never; url?: never; value?: never; viewId?: never } | ({ type: "projectViewRefresh"; pluginId: string; viewId: string; directory: IpcPath | null }) & { actions?: never; arg?: never; args?: never; asText?: never; badge?: never; body?: never; cancellable?: never; capabilities?: never; catalog?: never; chain?: never; channel?: never; column?: never; connection?: never; cwd?: never; diff?: never; done?: never; fileName?: never; focus?: never; id?: never; item?: never; key?: never; level?: never; line?: never; log?: never; message?: never; newWindow?: never; page?: never; path?: never; permissions?: never; program?: never; prompt?: never; promptId?: never; ranges?: never; reply?: never; request?: never; requestId?: never; reveal?: never; root?: never; rules?: never; schema?: never; selection?: never; sets?: never; sourceId?: never; sql?: never; table?: never; taskId?: never; text?: never; theme?: never; title?: never; total?: never; updates?: never; url?: never; value?: never; view?: never } | ({ type: "projectViewSelect"; pluginId: string; viewId: string; path: IpcPath; focus: boolean }) & { actions?: never; arg?: never; args?: never; asText?: never; badge?: never; body?: never; cancellable?: never; capabilities?: never; catalog?: never; chain?: never; channel?: never; column?: never; connection?: never; cwd?: never; diff?: never; directory?: never; done?: never; fileName?: never; id?: never; item?: never; key?: never; level?: never; line?: never; log?: never; message?: never; newWindow?: never; page?: never; permissions?: never; program?: never; prompt?: never; promptId?: never; ranges?: never; reply?: never; request?: never; requestId?: never; reveal?: never; root?: never; rules?: never; schema?: never; selection?: never; sets?: never; sourceId?: never; sql?: never; table?: never; taskId?: never; text?: never; theme?: never; title?: never; total?: never; updates?: never; url?: never; value?: never; view?: never } | 
 /**  For the script of a view's `html` body. */
