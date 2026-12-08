@@ -846,6 +846,8 @@ pub(super) struct Shared {
     pub(super) prompts: Mutex<HashMap<u64, PromptEntry>>,
     /// Plugins being stopped: their calls may not open new prompts (taken before `prompts`).
     pub(super) prompts_blocked: Mutex<BTreeSet<String>>,
+    /// KsCode C22: plugin → when the user was last asked about its changed programs.
+    programs_asked: Mutex<HashMap<String, Instant>>,
     /// One network question per plugin; refusals throttle all hosts for 30 seconds.
     net_prompts: Mutex<HashMap<String, Option<Instant>>>,
     pub net_hosts_session_only: AtomicBool,
@@ -966,6 +968,7 @@ impl Shared {
             process_shutdowns: Mutex::default(),
             prompts: Mutex::default(),
             prompts_blocked: Mutex::default(),
+            programs_asked: Mutex::default(),
             net_prompts: Mutex::default(),
             net_hosts_session_only: AtomicBool::new(false),
             session_net_hosts: Mutex::default(),
@@ -1608,7 +1611,40 @@ impl PluginApi {
                  clear {cap} in Settings › Plugins and select it again"
             ))
         })?;
-        pin.verify().map(Path::to_path_buf).map_err(|e| HostError::Denied(format!("{cap}: {e}")))
+        pin.verify().map(Path::to_path_buf).map_err(|e| {
+            self.programs_changed();
+            HostError::Denied(format!("{cap}: {e}"))
+        })
+    }
+
+    /// KsCode C22: a system update replaced programs the plugin may run, so their pins no longer
+    /// match and every call is refused until they are approved again. Tells the windows, with all
+    /// of the plugin's changed programs at once, at most once an hour (a window asks the user).
+    fn programs_changed(&self) {
+        const AGAIN_AFTER: Duration = Duration::from_secs(60 * 60);
+        let id = self.id();
+        {
+            let mut asked = self.shared.programs_asked.lock();
+            if asked.get(id).is_some_and(|at| at.elapsed() < AGAIN_AFTER) {
+                return;
+            }
+            asked.insert(id.to_owned(), Instant::now());
+        }
+        let mut capabilities: Vec<String> = self
+            .shared
+            .pins
+            .read()
+            .iter()
+            .filter(|((plugin, _), pin)| {
+                plugin == id && matches!(ide_extension::ledger::file_hash(&pin.path), Ok(hash) if hash != pin.hash)
+            })
+            .map(|((_, cap), _)| cap.clone())
+            .collect();
+        if capabilities.is_empty() {
+            return;
+        }
+        capabilities.sort();
+        self.shared.sink.emit(None, PluginEvent::ProgramsChanged { plugin_id: id.to_owned(), capabilities });
     }
 }
 
@@ -5925,6 +5961,64 @@ mod tests {
         assert!(
             matches!(api.approved_program("lint"), Err(HostError::Denied(e)) if e.contains("changed since it was approved"))
         );
+    }
+
+    /// KsCode C22: a system update replaced approved programs; the windows hear of all the
+    /// plugin's changed programs at once, and not again with every refused call.
+    #[test]
+    fn changed_programs_are_reported_once_with_all_of_them() {
+        let tmp = tempfile::tempdir().unwrap();
+        let pins: Arc<RwLock<HashMap<(String, String), ProgramPin>>> = Arc::default();
+        let events: Arc<Mutex<Vec<PluginEvent>>> = Arc::default();
+        let seen = events.clone();
+        let manifest = ide_extension::Manifest::parse(
+            "id = \"acme.lint\"\nname = \"Lint\"\nversion = \"1.0.0\"\nengines.openidea = \"^1.0\"\n",
+        )
+        .unwrap();
+        let sink: Arc<dyn PluginEventSink> = Arc::new(move |_: Option<&str>, e: PluginEvent| seen.lock().push(e));
+        let shared = Shared::new(
+            sink,
+            tmp.path().join(".data"),
+            pins.clone(),
+            ide_extension::UiStore::new(),
+            Arc::default(),
+            Arc::new(ide_extension::ExtensionRegistry::new()),
+        );
+        let api = PluginApi { pkg: Package::new(manifest, tmp.path().to_path_buf()), shared };
+        for name in ["lint", "fmt", "same"] {
+            let bin = tmp.path().join(name);
+            std::fs::write(&bin, "#!/bin/sh\n").unwrap();
+            pins.write().insert(("acme.lint".into(), format!("process:{name}")), ProgramPin::approve(&bin).unwrap());
+        }
+        pins.write().insert(
+            ("other.plugin".into(), "process:lint".into()),
+            ProgramPin::approve(tmp.path().join("lint")).unwrap(),
+        );
+        let changed = |events: &[PluginEvent]| -> Vec<(String, Vec<String>)> {
+            events
+                .iter()
+                .filter_map(|e| match e {
+                    PluginEvent::ProgramsChanged { plugin_id, capabilities } => {
+                        Some((plugin_id.clone(), capabilities.clone()))
+                    }
+                    _ => None,
+                })
+                .collect()
+        };
+
+        assert!(api.approved_program("lint").is_ok());
+        assert!(changed(&events.lock()).is_empty(), "unchanged: nothing to ask");
+
+        std::fs::write(tmp.path().join("lint"), "#!/bin/sh\necho updated\n").unwrap();
+        std::fs::write(tmp.path().join("fmt"), "#!/bin/sh\necho updated\n").unwrap();
+        assert!(api.approved_program("lint").is_err());
+        assert_eq!(
+            changed(&events.lock()),
+            [("acme.lint".to_owned(), vec!["process:fmt".to_owned(), "process:lint".to_owned()])],
+            "one event with every changed program of this plugin, not the unchanged one or another plugin's"
+        );
+        assert!(api.approved_program("fmt").is_err());
+        assert_eq!(changed(&events.lock()).len(), 1, "refused again: no second question within the hour");
     }
     #[test]
     fn redirects_check_grants_before_connecting_and_downgrades_require_http() {

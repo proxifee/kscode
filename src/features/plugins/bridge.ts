@@ -15,8 +15,10 @@ import { projectViewPaneId, refreshProjectView, selectInProjectView } from "@/wo
 import { languageListChanged } from "@/platform/languageList";
 import { executeAction } from "@/platform/actions";
 import { useProject } from "@/platform/project";
+import { tx } from "@/platform/i18n";
 import { pluginsBackend } from "./backend";
 import { trackIconTheme } from "./iconThemes";
+import { approveChangedPrograms } from "./kscodeChangedPrograms";
 import { defineBuiltinUiPoints } from "./points";
 import { handleRuntimeEvent, refreshEventKinds, startRuntimeUi } from "./runtimeUi";
 import {
@@ -138,6 +140,16 @@ export function handlePluginEvent(e: PluginEvent) {
       break;
     case "consentRequested":
       void refreshPlugins().then(() => grantPlugin(e.pluginId, e.capabilities));
+      break;
+    case "programsChanged":
+      // KsCode C22: programs a system update replaced, blocked until approved again.
+      void approveChangedPrograms(e.pluginId, e.capabilities).catch((error) =>
+        notifications().notify({
+          level: "error",
+          title: tx("Could not approve the programs again"),
+          body: String(error),
+        }),
+      );
       break;
     case "languagesChanged":
       void refreshLanguageInfos();

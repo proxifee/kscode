@@ -351,6 +351,10 @@ pub enum PluginEvent {
     /// after migrating from 0.1): show its consent dialog.
     #[serde(rename_all = "camelCase")]
     ConsentRequested { plugin_id: String, capabilities: Vec<CapabilityInfo> },
+    /// KsCode C22: `process:` capabilities whose approved programs changed since (a system update
+    /// replaced them), so the plugin may not run them: ask whether to approve them again.
+    #[serde(rename_all = "camelCase")]
+    ProgramsChanged { plugin_id: String, capabilities: Vec<String> },
     /// A view (or the custom editors) of a plugin must be rendered again.
     #[serde(rename_all = "camelCase")]
     ViewChanged { plugin_id: String, view: String },
