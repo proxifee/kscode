@@ -174,7 +174,8 @@ export const EDITOR_EXTRA_DEFAULTS = {
     rainbowIndentGuides: false,
     /** Rainbow indent guides › Fill indent levels: draw each guide as a faint filled step. */
     rainbowIndentGuidesFill: false,
-    hardWrapGuides: true,
+    // KsCode C26: no line at the hard-wrap column by default (Kevin, 09.12.26: looked like a layout bug).
+    hardWrapGuides: false,
     intentionBulb: true,
     renderDocComments: false,
     distractionFreeWidth: 80,

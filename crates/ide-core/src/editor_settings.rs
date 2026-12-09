@@ -117,7 +117,8 @@ impl Default for EditorAppearanceSettings {
             indent_guides: true,
             rainbow_indent_guides: false,
             rainbow_indent_guides_fill: false,
-            hard_wrap_guides: true,
+            // KsCode C26: no line at the hard-wrap column by default.
+            hard_wrap_guides: false,
             intention_bulb: true,
             render_doc_comments: false,
             distraction_free_width: 80,
@@ -760,5 +761,14 @@ mod sticky_lines_tests {
         assert!(!hidden.show_diagnostic_source_on_hover);
         let serialized = serde_json::to_value(&hidden).unwrap();
         assert_eq!(serialized["showDiagnosticSourceOnHover"], false);
+    }
+}
+
+#[cfg(test)]
+mod kscode_tests {
+    /// KsCode C26: no line at the hard-wrap column unless it is switched on.
+    #[test]
+    fn hard_wrap_guides_are_off_by_default() {
+        assert!(!super::EditorAppearanceSettings::default().hard_wrap_guides);
     }
 }

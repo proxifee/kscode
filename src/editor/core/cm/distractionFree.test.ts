@@ -7,7 +7,9 @@ import { distractionFreeExtension, lineNumbersExtension, prefsFor, prefsOf, stic
 
 afterEach(() => resetDistractionFree());
 
-const settings = { appearance: { distractionFreeWidth: 100 } } as unknown as EditorSettings;
+// KsCode C26: the margin guides are off by default, so these tests switch them on.
+const settings = { appearance: { distractionFreeWidth: 100, hardWrapGuides: true } } as unknown as EditorSettings;
+const guides = { appearance: { hardWrapGuides: true } } as unknown as EditorSettings;
 
 function mount(s: EditorSettings | undefined) {
   const parent = document.createElement("div");
@@ -32,7 +34,7 @@ describe("editor in distraction free mode", () => {
   });
 
   it("shows line numbers and the right margin normally", () => {
-    const { view, dispose } = mount(undefined);
+    const { view, dispose } = mount(guides);
     expect(view.dom.querySelector(".cm-lineNumbers")).not.toBeNull();
     expect(view.dom.classList.contains("cm-openidea-distractionFree")).toBe(false);
     expect(view.contentDOM.getAttribute("style") ?? "").toContain("background-image");
