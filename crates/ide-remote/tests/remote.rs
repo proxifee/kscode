@@ -225,8 +225,11 @@ async fn download_entry_to_writes_files_and_folders_to_exact_renamed_destination
     let fs = RemoteFs::new(env.session.sftp().await.unwrap());
     fs.mkdir_all("/srv/bundle/nested/empty").await.unwrap();
     fs.write("/srv/bundle/root.txt", b"root body", None).await.unwrap();
-    fs.write("/srv/bundle/nested/child.txt", b"child body", None).await.unwrap();
-    fs.write("/srv/single.bin", b"binary payload", None).await.unwrap();
+    fs.write("/srv/bundle/nested/child.txt", b"child body", Some(1_600_000_000)).await.unwrap();
+    fs.write("/srv/single.bin", b"binary payload", Some(1_600_000_000)).await.unwrap();
+    // KsCode C25: downloads keep the server's time.
+    let server_time = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_600_000_000);
+    let mtime = |p: &std::path::Path| std::fs::metadata(p).unwrap().modified().unwrap();
 
     let drop_dir = env._tmp.path().join("desktop");
     std::fs::create_dir_all(&drop_dir).unwrap();
@@ -243,6 +246,7 @@ async fn download_entry_to_writes_files_and_folders_to_exact_renamed_destination
     .unwrap();
     assert_eq!((report.files, report.errors.len()), (1, 0), "{report:?}");
     assert_eq!(std::fs::read(&renamed_file).unwrap(), b"binary payload");
+    assert_eq!(mtime(&renamed_file), server_time);
 
     let renamed_dir = drop_dir.join("bundle 2");
     let report = ide_remote::service::download_entry_to(
@@ -257,6 +261,7 @@ async fn download_entry_to_writes_files_and_folders_to_exact_renamed_destination
     assert_eq!((report.files, report.errors.len()), (2, 0), "{report:?}");
     assert_eq!(std::fs::read(renamed_dir.join("root.txt")).unwrap(), b"root body");
     assert_eq!(std::fs::read(renamed_dir.join("nested/child.txt")).unwrap(), b"child body");
+    assert_eq!(mtime(&renamed_dir.join("nested/child.txt")), server_time);
     assert!(renamed_dir.join("nested/empty").is_dir());
 
     #[cfg(unix)]
@@ -481,6 +486,47 @@ async fn an_sftp_only_host_is_listed_folder_by_folder() {
     let report = d.download(&[env.project.join("src")], &mut no_progress()).await;
     assert_eq!((report.files, report.errors.len()), (1, 0), "{report:?}");
     assert_eq!(std::fs::read_to_string(env.project.join("src/Resources/views/base.twig")).unwrap(), "{# server #}\n");
+}
+
+/// KsCode C25: a download keeps the server's time, so Sync with Deployed sees the file as
+/// unchanged instead of newer and does not offer to upload what was just downloaded.
+#[tokio::test]
+async fn downloads_keep_the_server_time_so_sync_sees_them_unchanged() {
+    let env = env().await;
+    let fs = RemoteFs::new(env.session.sftp().await.unwrap());
+    let server = server();
+    let settings = DeploymentSettings::default();
+    let map = Mappings::new(&server, &env.project, "/srv");
+    let exclude = Excludes::new(&settings, &server, "/srv");
+    let server_time = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_600_000_000);
+    let remote = env.server_root.join("srv/app");
+    std::fs::create_dir_all(remote.join("theme/css")).unwrap();
+    let files = ["theme/a.twig", "theme/css/b.css", "single.txt", "synced.txt"];
+    for f in files {
+        std::fs::write(remote.join(f), f).unwrap();
+        std::fs::File::options().write(true).open(remote.join(f)).unwrap().set_modified(server_time).unwrap();
+    }
+    let mtime = |f: &str| std::fs::metadata(env.project.join(f)).unwrap().modified().unwrap();
+
+    let d = Deployment { fs: &fs, map: &map, exclude: &exclude, preserve_time: true, cancel: CancellationToken::new() };
+    // A folder (times from its listing), a single file, and a Sync with Deployed download.
+    let report = d.download(&[env.project.join("theme"), env.project.join("single.txt")], &mut no_progress()).await;
+    assert_eq!((report.files, report.errors.len()), (3, 0), "{report:?}");
+    let steps = [SyncStep { path: "synced.txt".into(), action: SyncAction::Download }];
+    assert_eq!(d.apply(&steps, &mut no_progress()).await.files, 1);
+    let entries = d.compare(&env.project).await.unwrap();
+    for f in files {
+        assert_eq!(mtime(f), server_time, "{f}");
+        assert_eq!(entries.iter().find(|e| e.path == f).map(|e| e.status), Some(SyncStatus::Same), "{f}");
+    }
+
+    // Without Preserve timestamps a download is as new as the moment it was made.
+    std::fs::remove_file(env.project.join("single.txt")).unwrap();
+    let d = Deployment { preserve_time: false, ..d };
+    let report = d.download(&[env.project.join("single.txt")], &mut no_progress()).await;
+    assert_eq!((report.files, report.errors.len()), (1, 0), "{report:?}");
+    assert!(mtime("single.txt") > server_time + std::time::Duration::from_secs(3600));
+    fs.close().await;
 }
 
 #[tokio::test]

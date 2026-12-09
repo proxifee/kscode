@@ -370,6 +370,11 @@ async fn download_into_copies_only_the_selected_items() {
     std::fs::write(server.join("drush/sub/b.txt"), "b").unwrap();
     std::fs::write(server.join("index.php"), "php").unwrap();
     std::fs::write(project.join("index.php"), "old").unwrap();
+    // KsCode C25: downloads keep the server's time.
+    let server_time = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_600_000_000);
+    for f in ["drush/sub/b.txt", "index.php"] {
+        std::fs::File::options().write(true).open(server.join(f)).unwrap().set_modified(server_time).unwrap();
+    }
     let service = service(tmp.path());
     // Remote paths use `/`, as the local file system lists them on Windows too.
     let remotes = [server.join("drush"), server.join("index.php")].map(|p| p.to_str().unwrap().replace('\\', "/"));
@@ -384,6 +389,9 @@ async fn download_into_copies_only_the_selected_items() {
     assert!(project.join("drush/empty").is_dir());
     assert_eq!(std::fs::read_to_string(project.join("index.php")).unwrap(), "php");
     assert!(!project.join("srv").exists() && !project.join("www").exists());
+    for f in ["drush/sub/b.txt", "index.php"] {
+        assert_eq!(std::fs::metadata(project.join(f)).unwrap().modified().unwrap(), server_time, "{f}");
+    }
 
     // A link already in the folder doesn't take the download elsewhere.
     #[cfg(unix)]

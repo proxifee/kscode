@@ -281,7 +281,7 @@ impl Deployment<'_> {
         progress: &mut (dyn FnMut(&str, usize, usize) + Send),
     ) -> TransferReport {
         let mut report = TransferReport::default();
-        let mut jobs: Vec<(String, PathBuf)> = Vec::new();
+        let mut jobs: Vec<(String, PathBuf, Option<u32>)> = Vec::new();
         for p in paths {
             let Some(remote) = mapped_path(self.map, self.exclude, p).ok() else {
                 report.skipped += 1;
@@ -295,18 +295,18 @@ impl Deployment<'_> {
                     }
                     for f in files {
                         if let Some(local) = self.map.local(&f.path) {
-                            jobs.push((f.path, local));
+                            jobs.push((f.path, local, f.mtime));
                         }
                     }
                 }
-                Ok(Some(_)) => jobs.push((remote, p.clone())),
+                Ok(Some(e)) => jobs.push((remote, p.clone(), e.mtime)),
                 Ok(None) => {
                     report.fail(self.rel(p), IdeError::not_found(format!("{remote} does not exist on the server")))
                 }
                 Err(e) => report.fail(self.rel(p), e),
             }
         }
-        for (i, (remote, local)) in jobs.iter().enumerate() {
+        for (i, (remote, local, mtime)) in jobs.iter().enumerate() {
             if self.cancel.is_cancelled() {
                 break;
             }
@@ -320,12 +320,29 @@ impl Deployment<'_> {
                 report.fail(rel, e);
                 continue;
             }
-            match self.fs.download(remote, local).await {
+            match self.download_file(remote, local, *mtime).await {
                 Ok(()) => report.files += 1,
                 Err(e) => report.fail(rel, e),
             }
         }
         report
+    }
+
+    /// Downloads one file. KsCode C25: with Preserve timestamps (the default) the local copy gets
+    /// the server's time (`mtime` when the listing had it, else asked for), so Sync with Deployed
+    /// sees it as equal instead of newer and does not offer to upload it again.
+    async fn download_file(&self, remote: &str, local: &Path, mtime: Option<u32>) -> IdeResult<()> {
+        self.fs.download(remote, local).await?;
+        if self.preserve_time {
+            let mtime = match mtime {
+                Some(t) => Some(t),
+                None => self.fs.stat(remote).await.ok().flatten().and_then(|e| e.mtime),
+            };
+            if let Some(t) = mtime {
+                ide_ssh::filesystem::set_mtime(local, t).await;
+            }
+        }
+        Ok(())
     }
 
     /// Deletes the remote counterparts of `paths`.
@@ -421,7 +438,7 @@ impl Deployment<'_> {
             let r = match step.action {
                 SyncAction::Upload => self.fs.upload(&local, &remote, self.preserve_time).await,
                 SyncAction::Download => match self.confined(&local).await {
-                    Ok(()) => self.fs.download(&remote, &local).await,
+                    Ok(()) => self.download_file(&remote, &local, None).await,
                     Err(e) => Err(e),
                 },
                 SyncAction::DeleteRemote => self.fs.remove(&remote).await,

@@ -868,12 +868,12 @@ pub async fn download_into(
                 for entry in entries {
                     match download_target(dir, remote, &entry.path) {
                         Some(local) if entry.is_dir => folders.push(local),
-                        Some(local) => jobs.push((entry.path, local)),
+                        Some(local) => jobs.push((entry.path, local, entry.mtime)),
                         None => report.skipped += 1,
                     }
                 }
             }
-            Ok(Some(_)) => jobs.push((remote.clone(), top)),
+            Ok(Some(e)) => jobs.push((remote.clone(), top, e.mtime)),
             Ok(None) => report.fail(remote.clone(), IdeError::not_found(format!("{remote} does not exist"))),
             Err(e) => report.fail(remote.clone(), e),
         }
@@ -886,7 +886,7 @@ pub async fn download_into(
             report.fail(folder.display().to_string(), e.into());
         }
     }
-    for (i, (remote, local)) in jobs.iter().enumerate() {
+    for (i, (remote, local, mtime)) in jobs.iter().enumerate() {
         if cancel.is_cancelled() {
             break;
         }
@@ -902,11 +902,22 @@ pub async fn download_into(
             continue;
         }
         match fs.download(remote, local).await {
-            Ok(()) => report.files += 1,
+            Ok(()) => {
+                keep_server_time(local, *mtime).await;
+                report.files += 1;
+            }
             Err(e) => report.fail(remote.clone(), e),
         }
     }
     Ok(report)
+}
+
+/// KsCode C25: a downloaded file keeps the server's modification time, as with Preserve
+/// timestamps in deployment (Remote Host downloads have no deployment settings).
+async fn keep_server_time(local: &Path, mtime: Option<u32>) {
+    if let Some(t) = mtime {
+        ide_ssh::filesystem::set_mtime(local, t).await;
+    }
 }
 
 /// Downloads a single remote file or directory directly to the exact local path `dest`.
@@ -932,6 +943,7 @@ pub async fn download_entry_to(
     if !entry.is_dir {
         progress(remote, 0, 1);
         fs.download_cancellable(remote, dest, cancel).await?;
+        keep_server_time(dest, entry.mtime).await;
         report.files = 1;
         return Ok(report);
     }
@@ -944,7 +956,7 @@ pub async fn download_entry_to(
     for child in entries {
         match relative_download_target(dest, remote, &child.path) {
             Some(local) if child.is_dir => folders.push(local),
-            Some(local) => jobs.push((child.path, local)),
+            Some(local) => jobs.push((child.path, local, child.mtime)),
             None => report.skipped += 1,
         }
     }
@@ -958,7 +970,7 @@ pub async fn download_entry_to(
             report.fail(folder.display().to_string(), e.into());
         }
     }
-    for (i, (remote_file, local)) in jobs.iter().enumerate() {
+    for (i, (remote_file, local, mtime)) in jobs.iter().enumerate() {
         if cancel.is_cancelled() {
             return Err(IdeError::cancelled());
         }
@@ -974,7 +986,10 @@ pub async fn download_entry_to(
             continue;
         }
         match fs.download_cancellable(remote_file, local, cancel).await {
-            Ok(()) => report.files += 1,
+            Ok(()) => {
+                keep_server_time(local, *mtime).await;
+                report.files += 1;
+            }
             Err(e) if e.kind == ide_core::error::ErrorKind::Cancelled => return Err(e),
             Err(e) => report.fail(remote_file.clone(), e),
         }
