@@ -129,6 +129,10 @@ Danach im echten Setup prüfen (Remote-Fenster auf PHP-Entwicklung, siehe Plugin
 
 ## Release
 
+Seit upstream `mobile/tauri.conf.json` hat („OpenIDEA Mobile“, nach `v0.1.59`), findet tauri-action zuerst diese Konfiguration und sucht die Pakete unter falschem Namen („No artifacts were found“, kscode.2 am 09.12.26). Darum gibt `kscode-release.yml` `--config src-tauri/tauri.conf.json` mit.
+
+Offen fürs nächste Update: upstream hat `crates/ide-host/src/plugins/api.rs` aufgeteilt (`api/mod.rs`, `secrets.rs`, `workspace.rs`, #9183); C22 (und ggf. C8/C10/C11) müssen dort neu eingesetzt werden. kscode.3 ist bewusst noch auf `04c339dfe` gebaut.
+
 `git tag v<version> && git push origin v<version>` → Workflow „KsCode release“ (ca. 50 Min.).
 Secrets `TAURI_SIGNING_PRIVATE_KEY` und `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` müssen im Repo stehen
 (Schlüssel: `~/.config/kscode/` auf Kevins Laptop – gesichert halten).

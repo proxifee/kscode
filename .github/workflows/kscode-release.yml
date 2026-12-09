@@ -94,6 +94,10 @@ jobs:
         env:
           UPDATER_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
         run: echo "updater=$([ -n "$UPDATER_KEY" ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+      # Since upstream added mobile/tauri.conf.json ("OpenIDEA Mobile", 09.12.26), tauri-action
+      # reads that config first and looked for the bundles under its name ("No artifacts were
+      # found"). `--config` with the desktop app's own config gives it the right name and version
+      # (the CLI merges the same file onto itself: no change to the build).
       - name: Build (signed)
         if: steps.signing.outputs.updater == 'true'
         uses: tauri-apps/tauri-action@84b9d35b5fc46c1e45415bdb6144030364f7ebc5 # v0.6.2
@@ -104,7 +108,7 @@ jobs:
         with:
           releaseId: ${{ needs.release.outputs.id }}
           tagName: ${{ env.TAG }}
-          args: --target x86_64-unknown-linux-gnu
+          args: --target x86_64-unknown-linux-gnu --config src-tauri/tauri.conf.json
           uploadUpdaterJson: false
       - name: Build (unsigned)
         if: steps.signing.outputs.updater != 'true'
@@ -114,7 +118,7 @@ jobs:
         with:
           releaseId: ${{ needs.release.outputs.id }}
           tagName: ${{ env.TAG }}
-          args: --target x86_64-unknown-linux-gnu
+          args: --target x86_64-unknown-linux-gnu --config src-tauri/tauri.conf.json
           uploadUpdaterJson: false
 
   # The remote development server. KsCode downloads it from this release
